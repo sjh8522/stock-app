@@ -77,6 +77,17 @@ def scan_one(code, name, market, d):
     sd20 = pd.Series(c).rolling(20).std().to_numpy()
     lower, upper, bbl = m13 * (1 - ENV_PCT), m13 * (1 + ENV_PCT), ma20 - 2 * sd20
     eb = (c <= lower) & (c <= bbl)
+    # 고점 매도 신호 (앱과 같은 규칙): 최근 5일 안에 고가≥매도선(보라) 또는 종가≥볼린저 상단 → 오늘 음봉 + 전일 대비 하락
+    bbu = ma20 + 2 * sd20
+    hot = (h >= upper) | (c >= bbu)
+    peaks, armed = [], True
+    for k in range(max(ENV_N, 21), len(c)):
+        if armed and hot[max(0, k - 5):k + 1].any() and c[k] < c[k - 1] and c[k] < o[k]:
+            peaks.append(k); armed = False
+        elif not armed and c[k] < m13[k]:
+            armed = True
+    peak_today = bool(peaks and peaks[-1] == i)
+    over = bool(c[i] >= upper[i])
     down = is_downtrend(c, i)
     signal_today = bool(eb[i])
     bounce_today = bool(eb[i - 1] and c[i] > c[i - 1] and c[i] > o[i])
@@ -98,6 +109,8 @@ def scan_one(code, name, market, d):
 
     # 하락추세 종목도 담고 down 표시만 함 → 앱에서 '하락추세 제외' 켜고 끄기
     lists = []
+    if peak_today or over:
+        lists.append("sell")
     if bounce_today:
         lists.append("buy")
     elif signal_today or (0 <= dist_lower <= NEAR_PCT * 100):
@@ -110,6 +123,7 @@ def scan_one(code, name, market, d):
         "price": round(c[i]), "change": round((c[i] / c[i - 1] - 1) * 100, 2),
         "lower": round(lower[i]), "mid": round(m13[i]), "upper": round(upper[i]), "bb": round(bbl[i]),
         "distLower": round(dist_lower, 1), "signal": signal_today, "bounce": bounce_today,
+        "peak": peak_today, "over": over,
         "stop": round(c[i] * (1 - STOP)), "toMid": round((m13[i] / c[i] - 1) * 100, 1),
         "gapUp": gap_up, "gapDown": gap_dn,
         "open": round(o[i]),
@@ -147,14 +161,14 @@ def main():
                 rows.append(r)
         except Exception as e:  # 한 종목 오류로 전체가 멈추지 않게
             print("skip", code, e)
-    counts = {k: sum(k in r["lists"] for r in rows) for k in ("buy", "near", "gap")}
+    counts = {k: sum(k in r["lists"] for r in rows) for k in ("buy", "near", "gap", "sell")}
     out = {"updated": datetime.now(KST).strftime("%Y-%m-%d %H:%M"), "scanned": scanned, "demo": demo,
            "trendFilter": TREND_FILTER, "counts": counts, "stocks": rows,
            # 전 종목 10년 백테스트 (results/filters_report.md)
            "stats": {"bounce_win": 62.1, "bounce_avg": 1.06, "gapfill_20d": 62.7, "gapfill_60d": 76.5}}
     OUT.parent.mkdir(exist_ok=True)
     OUT.write_text(json.dumps(out, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
-    print(f"스캔 {scanned}종목 (조건검색 대상 {len(rows)}) → 매수 {counts['buy']} · 근접 {counts['near']} · 갭 {counts['gap']} ({time.time()-t0:.0f}s)")
+    print(f"스캔 {scanned}종목 (조건검색 대상 {len(rows)}) → 매도 {counts['sell']} · 매수 {counts['buy']} · 근접 {counts['near']} · 갭 {counts['gap']} ({time.time()-t0:.0f}s)")
 
 
 if __name__ == "__main__":
