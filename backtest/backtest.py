@@ -106,7 +106,7 @@ def cross_up(a, b):
     return out
 
 
-def simulate(o, c, entry, exit_sig, ok, dates_year, start, max_hold=None, atr=None, atr_mult=None):
+def simulate(o, c, entry, exit_sig, ok, dates_year, start, max_hold=None, atr=None, atr_mult=None, stop_pct=None):
     """신호(종가) → 다음 날 시가 체결. 반환: (진입연도, 수익률, 보유일) 목록"""
     n = len(c)
     trades = []
@@ -121,7 +121,7 @@ def simulate(o, c, entry, exit_sig, ok, dates_year, start, max_hold=None, atr=No
         j = e
         while j < n - 1:
             peak = max(peak, c[j])
-            stop = atr is not None and c[j] < peak - atr_mult * atr[j]
+            stop = (atr is not None and c[j] < peak - atr_mult * atr[j]) or (stop_pct is not None and c[j] <= px * (1 - stop_pct))
             held = j - e + 1
             if exit_sig[j] or stop or (max_hold and held >= max_hold):
                 break

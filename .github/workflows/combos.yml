@@ -1,0 +1,31 @@
+name: combo-backtest
+
+on:
+  workflow_dispatch: {}
+  push:
+    paths:
+      - "backtest/combos.py"
+      - ".github/workflows/combos.yml"
+
+permissions:
+  contents: write
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: pip install finance-datareader pandas numpy
+      - run: python backtest/combos.py
+      - name: 결과 저장
+        run: |
+          git config user.name "backtest-bot"
+          git config user.email "backtest-bot@users.noreply.github.com"
+          git add results/
+          git commit -m "combo results $(date -u +%F)" || true
+          git pull --rebase -q || true
+          git push
