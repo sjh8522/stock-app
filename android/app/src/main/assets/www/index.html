@@ -160,6 +160,9 @@
   .sec { cursor:pointer; user-select:none; display:flex; align-items:center; }
   .sec .arw { margin-left:auto; color:var(--sub); font-size:13px; font-weight:500; transition:transform .15s; }
   .sec.open .arw { transform:rotate(180deg); }
+  .wr { font-size:12px; color:var(--sub); white-space:nowrap; margin-bottom:2px; }
+  .wr b { font-size:15px; font-weight:800; margin-left:2px; }
+  .wr span { display:block; font-size:10.5px; }
   .spin { text-align:center; color:var(--sub); padding:30px; font-size:14px; }
 </style>
 </head>
@@ -440,7 +443,15 @@ const tagScan = x => (x.peak ? `<span class="tag sell">고점매도</span>` : x.
 function stockRow(x, info, p) {
   const price = p ? p.price : x.price, chg = p ? p.rate : x.change, cls = chg > 0 ? "up" : chg < 0 ? "down" : "flat";
   return `<div class="item" data-code="${esc(x.code)}"><div><div class="nm">${esc(x.name)}${tagHtml(x)}</div><div class="cd">${esc(x.code)} · ${esc(x.market)}</div>${info ? `<div class="info">${info}</div>` : ""}</div>
-    <div class="r"><div class="p">${won(price)}</div><div class="c ${cls}">${chg > 0 ? "+" : ""}${(+chg).toFixed(2)}%</div></div></div>`;
+    <div class="r">${winBadge(x.code)}<div class="p">${won(price)}</div><div class="c ${cls}">${chg > 0 ? "+" : ""}${(+chg).toFixed(2)}%</div></div></div>`;
+}
+// 이 종목 매매 신호 승률 (종목 화면과 같은 한국투자증권 일봉 약 1.2~1.6년으로 계산)
+function winBadge(code) {
+  const v = typeof verified !== "undefined" && verified[code];
+  if (!v || !v.g) return "";
+  const h = v.g.hist;
+  if (!h) return `<div class="wr">승률 <b style="color:var(--sub)">기록없음</b></div>`;
+  return `<div class="wr">승률 <b style="color:${h.win >= 50 ? "var(--up)" : "var(--down)"}">${h.win.toFixed(0)}%</b><span>${h.n}회·평균 ${h.avg >= 0 ? "+" : ""}${h.avg.toFixed(1)}%</span></div>`;
 }
 const scanDay = () => scan && scan.updated ? scan.updated.slice(0, 10).replace(/-/g, "") : "";
 const liveDay = () => marketOpen() && scanDay() < ymd(kstNow());   // 스캔은 어제 종가 기준, 오늘 장중
@@ -506,7 +517,7 @@ async function verifyTick() {               // 목록 종목을 한국투자증�
   for (const x of todo) {
     if (stack[stack.length - 1] !== "home" || homeTab !== "trade") break;
     try {
-      const bars = (await getDaily(x.code, 60)).bars, p = live[x.code];
+      const bars = (await getDaily(x.code, 300)).bars, p = live[x.code];
       verified[x.code] = { t: Date.now(), g: comboAnalyze(bars, p && p.price) };
     } catch (e) { if (e.message === "NEED_KEY") break; verified[x.code] = { t: Date.now(), g: null }; }
     if (++n % 5 === 0) renderTrade();
