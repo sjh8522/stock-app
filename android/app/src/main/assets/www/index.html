@@ -38,12 +38,18 @@
   .msg.good { background:#132a1e; color:#7ee2a8; }
   .hero { padding:16px 14px 6px 18px; display:flex; gap:12px; align-items:flex-start; }
   .hero-l { flex:0 0 auto; min-width:0; }
-  .qgrid { flex:1; display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:6px 10px; background:var(--card);
-    border-radius:14px; padding:10px 12px; margin-top:4px; }
+  .hero-r { flex:1; min-width:0; margin-top:4px; }
+  .hbands { background:var(--card); border-radius:14px; padding:8px 12px; margin-top:6px; }
+  .hbands:empty { display:none; }
+  .hbands div { display:flex; justify-content:space-between; align-items:baseline; gap:8px; padding:2px 0; }
+  .hbands span { font-size:12px; color:var(--sub); white-space:nowrap; }
+  .hbands b { font-size:15px; font-weight:800; font-variant-numeric:tabular-nums; white-space:nowrap; }
+  .qgrid { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:6px 10px; background:var(--card);
+    border-radius:14px; padding:10px 12px; }
   .qgrid div { min-width:0; }
   .qgrid span { display:block; color:var(--sub); font-size:11px; line-height:1.3; }
   .qgrid b { display:block; font-size:13px; font-weight:700; font-variant-numeric:tabular-nums; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
-  @media (max-width:340px) { .hero { flex-wrap:wrap; } .qgrid { flex-basis:100%; } }
+  @media (max-width:340px) { .hero { flex-wrap:wrap; } .hero-r { flex-basis:100%; } }
   .hero .nm { font-size:15px; color:var(--sub); }
   .hero .price { font-size:32px; font-weight:800; letter-spacing:-1px; font-variant-numeric:tabular-nums; line-height:1.15; margin-top:2px; }
   .hero .chg { font-size:15px; font-weight:600; font-variant-numeric:tabular-nums; }
@@ -167,7 +173,10 @@
       <div id="d-sig"></div>
       <div class="live"><span class="dot" id="d-dot"></span><span id="d-live">불러오는 중…</span></div>
     </div>
-    <div class="qgrid" id="d-info"></div>
+    <div class="hero-r">
+      <div class="qgrid" id="d-info"></div>
+      <div class="hbands" id="d-bands"></div>
+    </div>
   </div>
   <div class="ranges" id="tfs"><button data-tf="m">분봉</button><button data-tf="D" class="on">일봉</button><button data-tf="W">주봉</button><button data-tf="M">월봉</button></div>
   <div class="ranges sub2" id="ranges">
@@ -497,7 +506,7 @@ async function openDetail(code) {
   const s = NAME[code] || [code, code, ""];
   cur = { code, name: s[1], market: s[2], bars: null, live: null }; Object.keys(pan).forEach(k => pan[k] = 0);
   $("#d-title").textContent = s[1]; $("#d-code").textContent = `${code}${s[2] ? " · " + s[2] : ""}`;
-  $("#d-price").textContent = "-"; $("#d-chg").textContent = ""; $("#d-sig").innerHTML = ""; $("#d-msg").innerHTML = "";
+  $("#d-price").textContent = "-"; $("#d-chg").textContent = ""; $("#d-sig").innerHTML = ""; $("#d-bands").innerHTML = ""; $("#d-msg").innerHTML = "";
   $("#d-info").innerHTML = ""; $("#d-trend").innerHTML = `<div class="spin">추세 조건 계산 중…</div>`;
   $("#d-star").classList.toggle("on", favs.includes(code));
   renderLegend(); renderEnv(); drawChart();
@@ -704,8 +713,8 @@ function renderEnv() {
   if (g) {
     cur.combo = g;
     const h = g.hist;
-    body = `<div class="bands"><div>상한<b style="color:${ENV_COL.up}">${won(g.u)}</b></div><div>중심(목표)<b style="color:${ENV_COL.mid}">${won(g.m)}</b></div><div>하한<b style="color:${ENV_COL.dn}">${won(g.d)}</b></div></div>
-      <div class="bands" style="grid-template-columns:1fr 1fr"><div>볼린저 하단<b>${won(g.b)}</b></div><div>현재가<b>${won(g.px)}</b></div></div>
+    $("#d-bands").innerHTML = `<div><span>상한</span><b style="color:${ENV_COL.up}">${won(g.u)}</b></div><div><span>중심(목표)</span><b style="color:${ENV_COL.mid}">${won(g.m)}</b></div><div><span>하한</span><b style="color:${ENV_COL.dn}">${won(g.d)}</b></div>`;
+    body = `      <div class="bands" style="grid-template-columns:1fr 1fr"><div>볼린저 하단<b>${won(g.b)}</b></div><div>현재가<b>${won(g.px)}</b></div></div>
       <div style="margin:6px 0 10px"><span class="sig sigbig ${g.key}" style="margin:0 0 6px">${g.label}</span><div class="sub">${esc(g.why)}</div></div>
       ${gapHtml()}
 `;
