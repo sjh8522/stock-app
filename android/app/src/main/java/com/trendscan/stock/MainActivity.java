@@ -33,10 +33,11 @@ import java.util.concurrent.Executors;
 public class MainActivity extends Activity {
 
     private static final String APP_HOST = "appassets.androidplatform.net";
-    // 이 주소로 시작하는 요청만 허용 (한국투자증권 실전/모의 서버)
+    // 이 주소로 시작하는 요청만 허용 (한국투자증권 실전/모의 서버 + 스캔 결과)
     private static final String[] ALLOWED = {
             "https://openapi.koreainvestment.com:9443/",
-            "https://openapivts.koreainvestment.com:29443/"
+            "https://openapivts.koreainvestment.com:29443/",
+            "https://raw.githubusercontent.com/sjh8522/stock-app/main/docs/"   // 전 종목 스캔 결과
     };
 
     private WebView web;
