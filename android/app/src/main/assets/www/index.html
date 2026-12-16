@@ -36,9 +36,16 @@
   .msg { margin:10px 16px; padding:11px 13px; border-radius:12px; font-size:14px; line-height:1.5; background:#2a2412; color:#f5d27a; }
   .msg.err { background:#2d1518; color:#ff9aa3; }
   .msg.good { background:#132a1e; color:#7ee2a8; }
-  .hero { padding:18px 18px 6px; }
+  .hero { padding:16px 14px 6px 18px; display:flex; gap:12px; align-items:flex-start; }
+  .hero-l { flex:0 0 auto; min-width:0; }
+  .qgrid { flex:1; display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:6px 10px; background:var(--card);
+    border-radius:14px; padding:10px 12px; margin-top:4px; }
+  .qgrid div { min-width:0; }
+  .qgrid span { display:block; color:var(--sub); font-size:11px; line-height:1.3; }
+  .qgrid b { display:block; font-size:13px; font-weight:700; font-variant-numeric:tabular-nums; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  @media (max-width:340px) { .hero { flex-wrap:wrap; } .qgrid { flex-basis:100%; } }
   .hero .nm { font-size:15px; color:var(--sub); }
-  .hero .price { font-size:36px; font-weight:800; letter-spacing:-1px; font-variant-numeric:tabular-nums; line-height:1.15; margin-top:2px; }
+  .hero .price { font-size:32px; font-weight:800; letter-spacing:-1px; font-variant-numeric:tabular-nums; line-height:1.15; margin-top:2px; }
   .hero .chg { font-size:15px; font-weight:600; font-variant-numeric:tabular-nums; }
   .live { font-size:12px; color:var(--sub); margin-top:6px; display:flex; align-items:center; gap:6px; }
   .dot { width:7px; height:7px; border-radius:50%; background:var(--sub); }
@@ -145,11 +152,14 @@
   <div class="bar"><button class="icon" data-back>←</button><h1 id="d-title"></h1><button class="star" id="d-star">★</button></div>
   <div id="d-msg"></div>
   <div class="hero">
-    <div class="nm" id="d-code"></div>
-    <div class="price" id="d-price">-</div>
-    <div class="chg" id="d-chg"></div>
-    <div id="d-sig"></div>
-    <div class="live"><span class="dot" id="d-dot"></span><span id="d-live">불러오는 중…</span></div>
+    <div class="hero-l">
+      <div class="nm" id="d-code"></div>
+      <div class="price" id="d-price">-</div>
+      <div class="chg" id="d-chg"></div>
+      <div id="d-sig"></div>
+      <div class="live"><span class="dot" id="d-dot"></span><span id="d-live">불러오는 중…</span></div>
+    </div>
+    <div class="qgrid" id="d-info"></div>
   </div>
   <div class="ranges" id="tfs"><button data-tf="m">분봉</button><button data-tf="D" class="on">일봉</button><button data-tf="W">주봉</button><button data-tf="M">월봉</button></div>
   <div class="ranges sub2" id="ranges">
@@ -162,7 +172,6 @@
   <div class="card" id="d-env"></div>
   <div class="card" id="d-pred"></div>
   <div class="card" id="d-trend"><div class="spin">추세 조건 계산 중…</div></div>
-  <div class="card"><h3>오늘 시세</h3><div class="grid" id="d-info"></div></div>
 </section>
 
 <!-- 설정 -->
@@ -507,9 +516,11 @@ function renderLive() {
   $("#d-dot").classList.toggle("on", open);
   const t = kstNow().toISOString().slice(11, 19);
   $("#d-live").textContent = open ? `실시간 · ${t} 갱신` : `장 마감 · ${t} 기준`;
-  const cap = p.cap >= 10000 ? `${Math.floor(p.cap / 10000)}조 ${won(p.cap % 10000)}억` : `${won(p.cap)}억`;
-  const items = [["시가", won(p.open)], ["고가", won(p.high)], ["저가", won(p.low)], ["거래량", won(p.vol) + "주"],
-    ["거래대금", won(p.amt / 1e8) + "억"], ["시가총액", p.cap ? cap : "-"], ["PER", p.per || "-"], ["PBR", p.pbr || "-"]];
+  const cap = p.cap >= 10000 ? `${(p.cap / 10000).toFixed(p.cap >= 1e6 ? 0 : 1)}조` : `${won(p.cap)}억`;
+  const vol = p.vol >= 1e8 ? `${(p.vol / 1e8).toFixed(1)}억주` : p.vol >= 1e4 ? `${won(p.vol / 1e4)}만주` : `${won(p.vol)}주`;
+  const amt = p.amt >= 1e12 ? `${(p.amt / 1e12).toFixed(1)}조` : `${won(p.amt / 1e8)}억`;
+  const items = [["시가", won(p.open)], ["고가", won(p.high)], ["저가", won(p.low)], ["거래량", vol],
+    ["거래대금", amt], ["시가총액", p.cap ? cap : "-"], ["PER", p.per || "-"], ["PBR", p.pbr || "-"]];
   if (p.w52h) items.push(["52주 최고", won(p.w52h)], ["52주 최저", won(p.w52l)]);
   $("#d-info").innerHTML = items.map(([k, v]) => `<div><span>${k}</span><b>${esc(v)}</b></div>`).join("");
 }
