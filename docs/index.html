@@ -1,0 +1,185 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>추세 스크리너</title>
+<meta name="theme-color" content="#0f1115">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="추세스캔">
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="icon-192.png">
+<link rel="icon" href="icon-192.png">
+<style>
+  :root {
+    --bg: #0f1115; --card: #181b22; --line: #262a33; --text: #eceef2; --sub: #8b92a1;
+    --up: #f04452; --down: #3182f6; --buy: #f04452; --sell: #3182f6; --trend: #f5a524;
+    --accent: #f04452;
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; background: var(--bg); color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Pretendard", "Noto Sans KR", sans-serif; }
+  header { position: sticky; top: 0; z-index: 5; background: rgba(15,17,21,.94);
+    backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
+    padding: calc(env(safe-area-inset-top) + 14px) 18px 0; border-bottom: 1px solid var(--line); }
+  .top { display: flex; align-items: center; justify-content: space-between; }
+  h1 { font-size: 21px; margin: 0; letter-spacing: -.3px; }
+  .meta { font-size: 12px; color: var(--sub); margin-top: 3px; }
+  .refresh { background: var(--card); border: 1px solid var(--line); color: var(--text);
+    border-radius: 999px; padding: 8px 14px; font-size: 13px; }
+  .tabs { display: flex; gap: 6px; margin: 14px 0 0; overflow-x: auto; scrollbar-width: none; }
+  .tab { flex: 0 0 auto; border: none; background: none; color: var(--sub); font-size: 15px;
+    font-weight: 600; padding: 10px 6px 12px; border-bottom: 2px solid transparent; }
+  .tab.on { color: var(--text); border-color: var(--text); }
+  .tab .n { font-size: 12px; margin-left: 3px; color: var(--sub); font-weight: 500; }
+  .banner { margin: 12px 16px 0; padding: 10px 12px; border-radius: 10px; font-size: 13px;
+    background: #2a2412; color: #f5d27a; line-height: 1.45; }
+  .hint { margin: 12px 18px 0; font-size: 13px; color: var(--sub); line-height: 1.5; }
+  main { padding: 6px 12px calc(env(safe-area-inset-bottom) + 24px); }
+  .card { background: var(--card); border-radius: 16px; margin: 10px 0; padding: 14px 14px 12px; }
+  .row { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+  .name { font-size: 16px; font-weight: 700; letter-spacing: -.2px; }
+  .code { font-size: 12px; color: var(--sub); margin-top: 2px; }
+  .px { text-align: right; }
+  .price { font-size: 16px; font-weight: 700; font-variant-numeric: tabular-nums; }
+  .chg { font-size: 13px; font-variant-numeric: tabular-nums; margin-top: 2px; }
+  .up { color: var(--up); } .down { color: var(--down); }
+  .pill { font-size: 11px; font-weight: 700; padding: 3px 7px; border-radius: 6px; margin-right: 6px; vertical-align: 2px; }
+  .pill.buy { background: rgba(240,68,82,.15); color: var(--buy); }
+  .pill.sell { background: rgba(49,130,246,.15); color: var(--sell); }
+  .pill.trend { background: rgba(245,165,36,.15); color: var(--trend); }
+  svg.spark { width: 100%; height: 54px; display: block; margin: 10px 0 4px; }
+  .detail { display: none; border-top: 1px solid var(--line); margin-top: 8px; padding-top: 10px; }
+  .card.open .detail { display: block; }
+  .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 14px; font-size: 13px; }
+  .grid div span { color: var(--sub); display: block; font-size: 12px; margin-bottom: 1px; }
+  .grid b { font-variant-numeric: tabular-nums; }
+  .actions { display: flex; gap: 8px; margin-top: 12px; }
+  .actions a, .actions button { flex: 1; text-align: center; text-decoration: none; font-size: 13px;
+    padding: 9px; border-radius: 10px; background: #232731; color: var(--text); border: none; }
+  .star { background: none; border: none; font-size: 20px; color: #4a505c; padding: 0 2px 0 0; }
+  .star.on { color: #f5c542; }
+  .empty { text-align: center; color: var(--sub); padding: 60px 20px; font-size: 14px; line-height: 1.6; }
+  .foot { text-align: center; color: #5b6170; font-size: 11px; margin: 22px 10px 0; line-height: 1.6; }
+</style>
+</head>
+<body>
+<header>
+  <div class="top">
+    <div>
+      <h1>추세 스크리너</h1>
+      <div class="meta" id="meta">불러오는 중…</div>
+    </div>
+    <button class="refresh" id="refresh">새로고침</button>
+  </div>
+  <nav class="tabs" id="tabs"></nav>
+</header>
+<div id="banner"></div>
+<div class="hint" id="hint"></div>
+<main id="list"></main>
+<div class="foot">미너비니 트렌드 템플릿 기준 · 매일 장 마감 후 자동 갱신<br>투자 판단의 참고용이며 수익을 보장하지 않습니다</div>
+
+<script>
+const TABS = [
+  { key: "buy",   label: "매수 신호", hint: "오늘 처음으로 추세 조건(주가>50일>150일>200일선, 신고가 근처)을 모두 충족한 종목이에요." },
+  { key: "sell",  label: "매도 신호", hint: "최근까지 추세 조건을 충족하다가 50일선 아래로 내려간 종목이에요. 보유 중이라면 점검해 보세요." },
+  { key: "trend", label: "추세 유지", hint: "추세 조건을 계속 충족 중인 종목이에요. 손절가는 종가 − ATR×2 기준입니다." },
+  { key: "fav",   label: "★ 관심",   hint: "별표를 누른 종목만 모아 봅니다." },
+];
+const LABEL = { buy: "매수", sell: "매도", trend: "추세" };
+let data = null, tab = "buy", favs = new Set();
+try { favs = new Set(JSON.parse(localStorage.getItem("favs") || "[]")); } catch (e) {}
+const saveFavs = () => { try { localStorage.setItem("favs", JSON.stringify([...favs])); } catch (e) {} };
+const won = n => n.toLocaleString("ko-KR");
+
+function spark(s) {
+  const p = s.spark, m = s.ma50Spark, all = p.concat(m), W = 300, H = 54;
+  const lo = Math.min(...all), hi = Math.max(...all), rng = hi - lo || 1;
+  const pts = arr => arr.map((v, i) => `${(i / (arr.length - 1) * W).toFixed(1)},${(H - 3 - (v - lo) / rng * (H - 6)).toFixed(1)}`).join(" ");
+  const col = p[p.length - 1] >= p[0] ? "var(--up)" : "var(--down)";
+  return `<svg class="spark" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none">
+    <polyline points="${pts(m)}" fill="none" stroke="#5b6170" stroke-width="1.2" stroke-dasharray="3 3" vector-effect="non-scaling-stroke"/>
+    <polyline points="${pts(p)}" fill="none" stroke="${col}" stroke-width="1.8" vector-effect="non-scaling-stroke"/></svg>`;
+}
+
+function card(s) {
+  const cls = s.change >= 0 ? "up" : "down", sign = s.change > 0 ? "+" : "";
+  return `<div class="card" data-code="${s.code}">
+    <div class="row">
+      <div style="display:flex;align-items:center;gap:6px;min-width:0">
+        <button class="star ${favs.has(s.code) ? "on" : ""}" data-star="${s.code}" aria-label="관심 종목">★</button>
+        <div style="min-width:0">
+          <div class="name"><span class="pill ${s.signal}">${LABEL[s.signal]}</span>${s.name}</div>
+          <div class="code">${s.code} · ${s.market}</div>
+        </div>
+      </div>
+      <div class="px"><div class="price">${won(s.price)}</div><div class="chg ${cls}">${sign}${s.change.toFixed(2)}%</div></div>
+    </div>
+    ${spark(s)}
+    <div class="detail">
+      <div class="grid">
+        <div><span>손절 기준가 (ATR×2)</span><b>${won(s.stop)}원</b></div>
+        <div><span>50일 이동평균</span><b>${won(s.ma50)}원</b></div>
+        <div><span>52주 고가 대비</span><b>${s.fromHigh}%</b></div>
+        <div><span>RSI(14)</span><b>${s.rsi}</b></div>
+      </div>
+      <div class="actions">
+        <a href="https://m.stock.naver.com/domestic/stock/${s.code}/total" target="_blank" rel="noopener">네이버 증권에서 보기</a>
+      </div>
+    </div>
+  </div>`;
+}
+
+function render() {
+  const stocks = data ? data.stocks : [];
+  const pick = k => k === "fav" ? stocks.filter(s => favs.has(s.code)) : stocks.filter(s => s.signal === k);
+  document.getElementById("tabs").innerHTML = TABS.map(t =>
+    `<button class="tab ${t.key === tab ? "on" : ""}" data-tab="${t.key}">${t.label}<span class="n">${pick(t.key).length}</span></button>`).join("");
+  document.getElementById("hint").textContent = TABS.find(t => t.key === tab).hint;
+  const list = pick(tab);
+  document.getElementById("list").innerHTML = list.length ? list.map(card).join("")
+    : `<div class="empty">${tab === "fav" ? "아직 관심 종목이 없어요.<br>종목 옆 ★을 눌러 추가하세요." : "오늘은 해당하는 종목이 없어요."}</div>`;
+}
+
+async function load() {
+  const meta = document.getElementById("meta");
+  try {
+    if (window.EMBEDDED_DATA) data = window.EMBEDDED_DATA;
+    else {
+      const r = await fetch("signals.json?t=" + Date.now(), { cache: "no-store" });
+      if (!r.ok) throw new Error(r.status);
+      data = await r.json();
+    }
+    meta.textContent = `${data.updated} 기준 · ${data.scanned}종목 스캔`;
+    document.getElementById("banner").innerHTML = data.demo
+      ? `<div class="banner">지금은 화면 확인용 <b>가상 데이터</b>예요. GitHub 설정을 마치면 실제 종목으로 매일 바뀝니다.</div>` : "";
+    if (tab === "buy" && !data.stocks.some(s => s.signal === "buy")) tab = data.stocks.some(s => s.signal === "sell") ? "sell" : "trend";
+  } catch (e) {
+    meta.textContent = "데이터를 불러오지 못했어요";
+  }
+  render();
+}
+
+document.addEventListener("click", e => {
+  const star = e.target.closest("[data-star]");
+  if (star) {
+    const c = star.dataset.star;
+    favs.has(c) ? favs.delete(c) : favs.add(c);
+    saveFavs(); render(); return;
+  }
+  const t = e.target.closest("[data-tab]");
+  if (t) { tab = t.dataset.tab; render(); window.scrollTo(0, 0); return; }
+  if (e.target.closest("a")) return;
+  const c = e.target.closest(".card");
+  if (c) c.classList.toggle("open");
+});
+document.getElementById("refresh").onclick = load;
+if ("serviceWorker" in navigator && location.protocol === "https:" && !window.EMBEDDED_DATA) {
+  navigator.serviceWorker.register("sw.js").catch(() => {});
+}
+load();
+</script>
+</body>
+</html>

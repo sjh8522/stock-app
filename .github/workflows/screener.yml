@@ -1,0 +1,28 @@
+name: daily-screener
+
+on:
+  schedule:
+    # 평일 16:20 (한국시간) = 07:20 UTC, 장 마감 후
+    - cron: "20 7 * * 1-5"
+  workflow_dispatch: {}   # Actions 탭에서 수동 실행 버튼
+
+permissions:
+  contents: write
+
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: pip install finance-datareader pandas numpy
+      - run: python screener.py
+      - name: 결과 저장
+        run: |
+          git config user.name "screener-bot"
+          git config user.email "screener-bot@users.noreply.github.com"
+          git add docs/signals.json
+          git diff --cached --quiet || git commit -m "signals $(date -u +%F)"
+          git push
