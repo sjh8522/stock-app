@@ -37,7 +37,13 @@
   .msg.err { background:#2d1518; color:#ff9aa3; }
   .msg.good { background:#132a1e; color:#7ee2a8; }
   .hero { padding:16px 14px 6px 18px; display:flex; gap:12px; align-items:flex-start; }
-  .hero-l { flex:0 0 auto; min-width:0; }
+  .hero-l { flex:0 0 auto; min-width:150px; max-width:52%; }
+  .hero-l .hbands { margin-top:12px; }
+  #d-hl .hl { margin:6px 0 0; padding:9px 12px; }
+  #d-hl .hl-row { display:block; }
+  #d-hl .hl-row span { display:block; font-size:12px; color:var(--sub); font-weight:600; }
+  #d-hl .hl-row b { display:block; font-size:19px; margin-top:1px; }
+  #d-hl .hl-note { font-size:11px; margin-top:2px; line-height:1.4; }
   .hero-r { flex:1; min-width:0; margin-top:4px; }
   .hbands { background:var(--card); border-radius:14px; padding:8px 12px; margin-top:6px; }
   .hbands:empty { display:none; }
@@ -172,10 +178,11 @@
       <div class="chg" id="d-chg"></div>
       <div id="d-sig"></div>
       <div class="live"><span class="dot" id="d-dot"></span><span id="d-live">불러오는 중…</span></div>
+      <div class="hbands" id="d-bands"></div>
     </div>
     <div class="hero-r">
       <div class="qgrid" id="d-info"></div>
-      <div class="hbands" id="d-bands"></div>
+      <div id="d-hl"></div>
     </div>
   </div>
   <div class="ranges" id="tfs"><button data-tf="m">분봉</button><button data-tf="D" class="on">일봉</button><button data-tf="W">주봉</button><button data-tf="M">월봉</button></div>
@@ -183,7 +190,7 @@
     <button data-r="63">3개월</button><button data-r="126" class="on">6개월</button><button data-r="250">1년</button>
   </div>
   <div class="ranges sub2" id="zoombar"><button data-zoom="out">－ 축소</button><button data-zoom="in">＋ 확대</button><button data-zoom="reset">최신으로</button></div>
-  <div class="ranges sub2" id="mins" style="display:none"><button data-mn="1">1분</button><button data-mn="5" class="on">5분</button><button data-mn="15">15분</button></div>
+  <div class="ranges sub2" id="mins" style="display:none"><button data-mn="1">1분</button><button data-mn="3">3분</button><button data-mn="5" class="on">5분</button><button data-mn="15">15분</button></div>
   <canvas id="chart"></canvas>
   <div class="legend" id="legend"></div>
   <div class="card" id="d-env"></div>
@@ -506,7 +513,7 @@ async function openDetail(code) {
   const s = NAME[code] || [code, code, ""];
   cur = { code, name: s[1], market: s[2], bars: null, live: null }; Object.keys(pan).forEach(k => pan[k] = 0);
   $("#d-title").textContent = s[1]; $("#d-code").textContent = `${code}${s[2] ? " · " + s[2] : ""}`;
-  $("#d-price").textContent = "-"; $("#d-chg").textContent = ""; $("#d-sig").innerHTML = ""; $("#d-bands").innerHTML = ""; $("#d-msg").innerHTML = "";
+  $("#d-price").textContent = "-"; $("#d-chg").textContent = ""; $("#d-sig").innerHTML = ""; $("#d-bands").innerHTML = ""; $("#d-hl").innerHTML = ""; $("#d-msg").innerHTML = "";
   $("#d-info").innerHTML = ""; $("#d-trend").innerHTML = `<div class="spin">추세 조건 계산 중…</div>`;
   $("#d-star").classList.toggle("on", favs.includes(code));
   renderLegend(); renderEnv(); drawChart();
@@ -542,7 +549,21 @@ function renderLive() {
   $("#d-info").innerHTML = items.map(([k, v]) => `<div><span>${k}</span><b>${esc(v)}</b></div>`).join("");
 }
 const sma = (a, n, i) => { if (i < n - 1) return NaN; let s = 0; for (let k = i - n + 1; k <= i; k++) s += a[k]; return s / n; };
+// 손절 참고가 + 이 종목 매매 신호 성적 (상단 시세 오른쪽 아래)
+function renderHl() {
+  const b = cur && cur.bars, el = $("#d-hl");
+  if (!b || b.length < 16) { el.innerHTML = ""; return; }
+  const c = withLive(b, cur.live && cur.live.price), i = c.length - 1, px = c[i];
+  let tr = 0; for (let k = i - 13; k <= i; k++) tr += Math.max(b[k].h - b[k].l, Math.abs(b[k].h - c[k - 1]), Math.abs(b[k].l - c[k - 1]));
+  const stop = px - 2 * tr / 14;
+  const g = comboAnalyze(b, cur.live && cur.live.price), h = g && g.hist;
+  el.innerHTML = `<div class="hl"><div class="hl-row"><span>손절 참고가</span><b>${won(stop)}원</b></div>
+      <div class="hl-note">현재가−ATR×2 · ${((stop / px - 1) * 100).toFixed(1)}%</div></div>
+    <div class="hl"><div class="hl-row"><span>이 종목 매매 신호 성적</span><b>${h ? `승률 <em style="color:${h.win >= 50 ? "var(--up)" : "var(--down)"}">${h.win.toFixed(0)}%</em>` : "기록 없음"}</b></div>
+      <div class="hl-note">최근 ${(b.length / 250).toFixed(1)}년 · ${h ? `신호 ${h.n}회 · 평균 <b style="color:${h.avg >= 0 ? "var(--up)" : "var(--down)"}">${h.avg >= 0 ? "+" : ""}${h.avg.toFixed(1)}%</b>` : "완료된 신호 없음"}</div></div>`;
+}
 function renderTrend() {
+  renderHl();
   const b = cur.bars;
   if (!b || b.length < 260) { $("#d-trend").innerHTML = `<h3>추세 조건</h3><div class="sub">상장 기간이 짧아(약 1년 미만) 추세 조건을 계산할 수 없어요.</div>`; return; }
   const c = b.map(x => x.c), i = c.length - 1, px = c[i];
@@ -560,16 +581,7 @@ function renderTrend() {
   ];
   const n = checks.filter(x => x[1]).length;
   const verdict = n === 6 ? ["추세 조건 모두 충족", "up"] : n >= 4 ? ["일부 충족 · 관찰", "flat"] : ["추세 약함", "down"];
-  const gH = comboAnalyze(cur.bars, cur.live && cur.live.price), h = gH && gH.hist;
   $("#d-trend").innerHTML = `<div class="score ${verdict[1]}">${n}/6 · ${verdict[0]}</div>
-    <div class="hl">
-      <div class="hl-row"><span>손절 참고가</span><b>${won(px - 2 * atr)}원</b></div>
-      <div class="hl-note">현재가 − ATR×2 · 현재가 대비 ${(((px - 2 * atr) / px - 1) * 100).toFixed(1)}%</div>
-    </div>
-    <div class="hl">
-      <div class="hl-row"><span>이 종목 매매 신호 성적</span><b>${h ? `승률 <em style="color:${h.win >= 50 ? "var(--up)" : "var(--down)"}">${h.win.toFixed(0)}%</em>` : "기록 없음"}</b></div>
-      <div class="hl-note">최근 ${(cur.bars.length / 250).toFixed(1)}년 · ${h ? `신호 ${h.n}회 · 거래당 평균 <b style="color:${h.avg >= 0 ? "var(--up)" : "var(--down)"}">${h.avg >= 0 ? "+" : ""}${h.avg.toFixed(1)}%</b>` : "완료된 매수·매도 신호가 아직 없어요"}</div>
-    </div>
     ${checks.map(([k, ok, d]) => `<div class="check"><div>${k}<div class="sub">${d}</div></div><div class="v" style="color:${ok ? "var(--ok)" : "var(--sub)"}">${ok ? "✓ 충족" : "✗ 미충족"}</div></div>`).join("")}
     <div class="sub" style="margin-top:10px">투자 판단의 참고용이며 수익을 보장하지 않습니다.</div>`;
 }
@@ -627,6 +639,19 @@ function comboAnalyze(bars, price) {
     trades.push({ sig: i, e, xs: j, x: j + 1, r: (o[j + 1] || c[j + 1]) / px - 1 - 0.0025, reason });
     i = j + 1;
   }
+  /* 고점 매도 신호 = 과열 후 꺾임 확인 (매수의 '이탈 후 반등 확인'과 대칭)
+     최근 5일 안에 고가가 보라선(Envelope 상한)에 닿았거나 종가가 볼린저(20,2) 상단을 넘은 뒤,
+     오늘 음봉 + 전일 종가보다 하락하면 신호. 한 번 나오면 종가가 중심선 아래로 내려온 뒤에 다시 켜짐 */
+  const hiArr = bars.map((b, i) => i === n - 1 ? Math.max(b.h, c[i]) : b.h);
+  const opArr = bars.map(b => b.o);
+  const bbUp = c.map((_, i) => sma(c, 20, i) + 2 * stdev(c, 20, i));
+  const hot = c.map((v, i) => hiArr[i] >= up[i] || v >= bbUp[i]);
+  const peaks = []; let armed = true;
+  for (let k = Math.max(envCfg.n, 21); k < n; k++) {
+    let recent = false; for (let j = Math.max(0, k - 5); j <= k; j++) if (hot[j]) recent = true;
+    if (armed && recent && c[k] < c[k - 1] && c[k] < opArr[k]) { peaks.push(k); armed = false; }
+    else if (!armed && c[k] < m[k]) armed = true;
+  }
   const L = n - 1, px = c[L];
   let key, why;
   if (pending) { key = "buy"; why = "파랑선·볼린저 하단 이탈 후 반등(양봉)을 확인했어요. 다음 날 시가 매수 신호입니다."; }
@@ -635,11 +660,12 @@ function comboAnalyze(bars, price) {
     why = exitNow.reason === "target" ? `중심선(빨강)에 복귀했어요. 매수가 ${won(exitNow.px)} 대비 ${((px / exitNow.px - 1) * 100).toFixed(1)}% · 목표 도달 매도`
       : exitNow.reason === "stop" ? `손절가(-${stop}%)에 도달했어요. 손절 매도 신호입니다.` : "매수 후 60거래일이 지나 기간 만료 매도입니다.";
   } else if (open) { key = "hold"; why = `${bars[open.e].d.slice(4, 6)}/${bars[open.e].d.slice(6)} 매수 신호 후 보유 중 (${won(open.px)}원, ${((px / open.px - 1) * 100).toFixed(1)}%). 목표 = 중심선 ${won(m[L])}원${stop ? `, 손절 ${won(open.px * (1 - stop / 100))}원` : ""}`; }
+  else if (peaks.length && peaks[peaks.length - 1] === L) { key = "sell"; why = "고점 매도 신호: 보라선·볼린저 상단 과열 후 오늘 음봉으로 꺾였어요. 보유 중이면 차익 실현 자리입니다."; }
   else if (px >= up[L]) { key = "sell"; why = "상한선(보라) 위 과열 구간이에요. 보유 중이면 차익 실현을 고려할 자리입니다."; }
   else if (eb[L]) { key = "hold"; why = "파랑선 아래로 이탈했어요. 다음 거래일에 반등(양봉) 확인되면 매수 신호가 나요."; }
   else { key = "hold"; why = "매수 조건(파랑선 이탈 후 반등)을 기다리는 중이에요."; }
   const wins = trades.filter(t => t.r > 0).length;
-  return { key, label: SIG[key], why, u: up[L], m: m[L], d: lo[L], b: bbLo[L], px, trades, open, pending, exitNow, bbLo,
+  return { key, label: SIG[key], why, u: up[L], m: m[L], d: lo[L], b: bbLo[L], px, trades, open, pending, exitNow, bbLo, peaks,
     hist: trades.length ? { n: trades.length, win: wins / trades.length * 100, avg: trades.reduce((a, t) => a + t.r, 0) / trades.length * 100 } : null };
 }
 // 아직 안 메운 갭 (최근 120거래일, 크기 2% 이상) - 위쪽 하락갭 = 메움 목표, 아래쪽 상승갭 = 되돌림 위험
@@ -769,18 +795,21 @@ const hms = d => d.toISOString().slice(11, 19).replace(/:/g, "");
 function minusMin(t) { let m = +t.slice(0, 2) * 60 + +t.slice(2, 4) - 1; return String(Math.floor(m / 60)).padStart(2, "0") + String(m % 60).padStart(2, "0") + "00"; }
 function minRow(r) { return { d: r.stck_bsop_date, t: r.stck_cntg_hour, o: +r.stck_oprc, h: +r.stck_hgpr, l: +r.stck_lwpr, c: +r.stck_prpr, v: +r.cntg_vol }; }
 async function getMinutes(code, pages = 14) {
-  const rows = {};
+  const rows = {}, t0 = Date.now();
   let hh = hms(kstNow()); if (hh > "153000" || hh < "090000") hh = "153000";
-  let hour = hh;
+  let hour = hh, prevKey = "99999999999999";
   for (let k = 0; k < pages; k++) {          // 당일 분봉: 1회 30개, 과거 방향으로 반복
-    const j = await kisGet(QP + "inquire-time-itemchartprice", "FHKST03010200",
-      { FID_ETC_CLS_CODE: "", FID_COND_MRKT_DIV_CODE: "J", FID_INPUT_ISCD: code, FID_INPUT_HOUR_1: hour, FID_PW_DATA_INCU_YN: "Y" });
+    let j;
+    try { j = await kisGet(QP + "inquire-time-itemchartprice", "FHKST03010200",
+      { FID_ETC_CLS_CODE: "", FID_COND_MRKT_DIV_CODE: "J", FID_INPUT_ISCD: code, FID_INPUT_HOUR_1: hour, FID_PW_DATA_INCU_YN: "Y" }); }
+    catch (e) { if (Object.keys(rows).length) break; throw e; }
     const out = (j.output2 || []).filter(r => r && r.stck_cntg_hour && +r.stck_prpr > 0);
     if (!out.length) break;
-    let oldest = "999999";
-    out.forEach(r => { rows[r.stck_bsop_date + r.stck_cntg_hour] = minRow(r); if (r.stck_cntg_hour < oldest) oldest = r.stck_cntg_hour; });
-    if (oldest <= "090000") break;
-    hour = minusMin(oldest);
+    let oldest = "99999999999999";
+    out.forEach(r => { const key = r.stck_bsop_date + r.stck_cntg_hour; rows[key] = minRow(r); if (key < oldest) oldest = key; });
+    if (cur && cur.code === code && pages > 1) { cur.tfMsg = `분봉 불러오는 중… ${Object.keys(rows).length}개`; drawChart(); }
+    if (oldest >= prevKey || oldest.slice(8) <= "090000" || Date.now() - t0 > 20000) break;   // 더 과거로 안 가면 멈춤
+    prevKey = oldest; hour = minusMin(oldest.slice(8));
   }
   let arr = Object.values(rows);
   if (!arr.length && cur && cur.bars && cur.bars.length) {   // 장 시작 전·휴일: 직전 거래일 분봉
@@ -910,6 +939,13 @@ function drawChart() {
     if (gA.open) mk(gA.open.sig, true);
     if (gA.exitNow) { mk(gA.exitNow.sig, true); mk(gA.exitNow.xs, false); }
     if (gA.pending) mk(all.length - 1, true);
+    g.font = "bold 10px sans-serif"; g.textAlign = "center";
+    gA.peaks.forEach(idx => {                   // 고점 매도 (보라선·볼린저 상단 도달)
+      const i = idx - s; if (i < 0 || i >= n) return;
+      const x = Math.max(14, Math.min(R - 14, X(i))), y = Y(cur.bars[idx].h) - 5;
+      g.fillStyle = "#3182f6"; g.beginPath(); g.moveTo(x - 6, y - 8); g.lineTo(x + 6, y - 8); g.lineTo(x, y); g.fill();
+      g.fillText("고점매도", x, y - 11);
+    });
   }
   if (off > 0) { g.fillStyle = "#8b92a1"; g.font = "11px sans-serif"; g.textAlign = "right"; g.fillText(`◀ 과거 ${off}봉 이동 중`, R, T + 12);
   }
