@@ -1193,12 +1193,9 @@ $("#zoombar").addEventListener("click", e => {
     if (np !== pan[tf]) { pan[tf] = np; drawChart(); }
   }, { passive: false });
   cv.addEventListener("touchend", e => {
-    if (t0 && !crossMode && !t0.moved && Date.now() - t0.at < 350 && e.changedTouches.length === 1) {   // 한 번 톡: 십자선 표시/숨김
-      if (cur.cross) { cur.cross = null; drawChart(); } else setCross(t0.x, t0.y);
-    }
-    t0 = null;
+    t0 = null;          // 한 번 터치로는 십자선이 나타나지 않음 (⊕ 버튼으로만 사용)
   }, { passive: true });
-  cv.addEventListener("mousedown", e => { if (!("ontouchstart" in window)) { if (cur.cross && !crossMode) { cur.cross = null; drawChart(); } else setCross(e.clientX, e.clientY); } });
+  cv.addEventListener("mousedown", e => { if (!("ontouchstart" in window) && crossMode) setCross(e.clientX, e.clientY); });
   cv.addEventListener("wheel", e => { e.preventDefault(); setZoom(e.deltaY > 0 ? 1.2 : 0.83); }, { passive: false });
 }
 $("#mins").addEventListener("click", e => {
