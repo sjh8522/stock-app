@@ -1,0 +1,157 @@
+"""
+매일 장 마감 후 코스피·코스닥 전 종목 스캔 → docs/scan.json (앱의 '종목 발굴' 탭이 읽음)
+
+목록
+  buy    : 오늘 매수 신호 (Envelope 하한 + 볼린저 하단 이탈 후 반등 확인) - 하락추세 제외
+  near   : 파랑선(Envelope 하한) 근접 - 하락추세·신저가 종목 제외 (신호 대기)
+  gap    : 위쪽에 아직 안 메운 하락갭이 있는 종목 (갭 메움 목표가 위) - 하락추세 제외
+하락추세 판정은 TREND_FILTER 로 선택 (백테스트 결과로 결정)
+
+  python scan.py           # 실제 (GitHub Actions)
+  python scan.py --demo    # 가상 데이터
+"""
+import json
+import sys
+import time
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+
+ROOT = Path(__file__).resolve().parent
+sys.path.insert(0, str(ROOT / "backtest"))
+import backtest as bt  # noqa: E402
+
+KST = timezone(timedelta(hours=9))
+OUT = ROOT / "docs" / "scan.json"
+ENV_N, ENV_PCT, STOP = 13, 0.08, 0.10
+NEAR_PCT = 0.03          # 하한선 위 3% 이내 = 근접
+GAP_MIN, GAP_LOOK, GAP_RANGE = 0.02, 120, 0.15
+# 하락추세 = 52주 최저가 대비 15% 이내 (신저가권). 백테스트에서 승률을 가장 덜 깎은 기준
+TREND_FILTER = "notlow"
+
+
+def sma(x, n):
+    return pd.Series(x).rolling(n).mean().to_numpy()
+
+
+def is_downtrend(c, i):
+    lo252 = np.min(c[max(0, i - 251):i + 1])
+    lo20prev = np.min(c[max(0, i - 20):i]) if i >= 20 else -1
+    if TREND_FILTER == "notlow":
+        return c[i] <= lo252 * 1.15
+    if TREND_FILTER == "ma120up":
+        m = sma(c, 120)
+        return not (m[i] > m[i - 5])
+    if TREND_FILTER == "nolow20":
+        return c[i] <= lo20prev
+    return False
+
+
+def open_gaps(h, l, c):
+    """아직 안 메운 하락갭(현재가 위) / 상승갭(현재가 아래), 최근 GAP_LOOK일"""
+    n = len(c)
+    above, below = [], []
+    for k in range(max(1, n - GAP_LOOK), n):
+        if (l[k - 1] - h[k]) / l[k - 1] >= GAP_MIN:
+            top, bot = l[k - 1], h[k]
+            if h[k:].max() < top:
+                above.append({"k": k, "top": top, "bottom": max(bot, h[k + 1:].max() if k + 1 < n else bot)})
+        elif (l[k] - h[k - 1]) / h[k - 1] >= GAP_MIN:
+            bot, top = h[k - 1], l[k]
+            if l[k:].min() > bot:
+                below.append({"k": k, "top": min(top, l[k + 1:].min() if k + 1 < n else top), "bottom": bot})
+    return above, below
+
+
+def scan_one(code, name, market, d):
+    if d is None or len(d) < 260:
+        return None
+    o, h, l, c, v = (d[k].to_numpy(float) for k in ("Open", "High", "Low", "Close", "Volume"))
+    i = len(c) - 1
+    if np.mean((c * v)[-20:]) < bt.MIN_VALUE or c[i] < bt.MIN_PRICE:
+        return None
+    m13 = sma(c, ENV_N); ma20 = sma(c, 20)
+    sd20 = pd.Series(c).rolling(20).std().to_numpy()
+    lower, upper, bbl = m13 * (1 - ENV_PCT), m13 * (1 + ENV_PCT), ma20 - 2 * sd20
+    eb = (c <= lower) & (c <= bbl)
+    down = is_downtrend(c, i)
+    signal_today = bool(eb[i])
+    bounce_today = bool(eb[i - 1] and c[i] > c[i - 1] and c[i] > o[i])
+    dist_lower = (c[i] / lower[i] - 1) * 100
+    above, below = open_gaps(h, l, c)
+    above = [g for g in above if g["bottom"] > c[i] and g["bottom"] <= c[i] * (1 + GAP_RANGE)]
+    dates = d.index
+    gap_up = None
+    if above:
+        g = min(above, key=lambda g: g["bottom"])
+        gap_up = {"date": str(dates[g["k"]].date()), "bottom": round(g["bottom"]), "top": round(g["top"]),
+                  "dist": round((g["bottom"] / c[i] - 1) * 100, 1)}
+    gap_dn = None
+    below = [g for g in below if g["top"] < c[i]]
+    if below:
+        g = max(below, key=lambda g: g["top"])
+        gap_dn = {"date": str(dates[g["k"]].date()), "bottom": round(g["bottom"]), "top": round(g["top"]),
+                  "dist": round((g["top"] / c[i] - 1) * 100, 1)}
+
+    # 하락추세 종목도 담고 down 표시만 함 → 앱에서 '하락추세 제외' 켜고 끄기
+    lists = []
+    if bounce_today:
+        lists.append("buy")
+    elif signal_today or (0 <= dist_lower <= NEAR_PCT * 100):
+        lists.append("near")
+    if gap_up:
+        lists.append("gap")
+    if not lists:
+        return None
+    return {
+        "code": code, "name": name, "market": market, "lists": lists, "down": bool(down),
+        "price": round(c[i]), "change": round((c[i] / c[i - 1] - 1) * 100, 2),
+        "lower": round(lower[i]), "mid": round(m13[i]), "upper": round(upper[i]), "bb": round(bbl[i]),
+        "distLower": round(dist_lower, 1), "signal": signal_today, "bounce": bounce_today,
+        "stop": round(c[i] * (1 - STOP)), "toMid": round((m13[i] / c[i] - 1) * 100, 1),
+        "gapUp": gap_up, "gapDown": gap_dn,
+        "spark": [round(x) for x in c[-60:]],
+    }
+
+
+def main():
+    demo = "--demo" in sys.argv
+    t0 = time.time()
+    if demo:
+        data = [(c, n, "KOSPI", d) for c, n, d in bt.demo_data(60)]
+    else:
+        import FinanceDataReader as fdr
+        lst = fdr.StockListing("KRX")
+        col = "Code" if "Code" in lst.columns else "Symbol"
+        lst = lst[lst["Market"].astype(str).str.startswith(("KOSPI", "KOSDAQ"))]
+        lst = lst[~lst["Name"].astype(str).str.contains("스팩|제\\d+호") & lst[col].astype(str).str.endswith("0")]
+        mk = {str(r[col]).zfill(6): ("KOSDAQ" if str(r["Market"]).startswith("KOSDAQ") else "KOSPI", r["Name"]) for _, r in lst.iterrows()}
+        bt.START_DATA = (datetime.now(KST) - timedelta(days=500)).strftime("%Y-%m-%d")
+        with ThreadPoolExecutor(8) as ex:
+            got = list(ex.map(bt.download, [(k, v[1]) for k, v in mk.items()]))
+        data = [(c, n, mk[c][0], d) for c, n, d in got]
+    rows, scanned = [], 0
+    for code, name, market, d in data:
+        try:
+            r = scan_one(code, name, market, d)
+            scanned += d is not None
+            if r:
+                rows.append(r)
+        except Exception as e:  # 한 종목 오류로 전체가 멈추지 않게
+            print("skip", code, e)
+    order = {"buy": lambda r: -r["change"], "near": lambda r: r["distLower"], "gap": lambda r: r["gapUp"]["dist"] if r["gapUp"] else 99}
+    counts = {k: sum(k in r["lists"] for r in rows) for k in order}
+    out = {"updated": datetime.now(KST).strftime("%Y-%m-%d %H:%M"), "scanned": scanned, "demo": demo,
+           "trendFilter": TREND_FILTER, "counts": counts, "stocks": rows,
+           # 전 종목 10년 백테스트 (results/filters_report.md)
+           "stats": {"bounce_win": 62.1, "bounce_avg": 1.06, "gapfill_20d": 62.7, "gapfill_60d": 76.5}}
+    OUT.parent.mkdir(exist_ok=True)
+    OUT.write_text(json.dumps(out, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+    print(f"스캔 {scanned}종목 → 매수 {counts['buy']} · 근접 {counts['near']} · 갭 {counts['gap']} ({time.time()-t0:.0f}s)")
+
+
+if __name__ == "__main__":
+    main()
