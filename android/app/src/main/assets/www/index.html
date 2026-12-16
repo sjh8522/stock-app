@@ -72,6 +72,8 @@
     background:var(--up); color:#fff; font-size:16px; font-weight:700; }
   ol.help { margin:8px 16px 0 34px; padding:0; color:var(--sub); font-size:13px; line-height:1.7; }
   a { color:#7fb0ff; }
+  .legend { flex-wrap:wrap; gap:2px 14px !important; }
+  .legend span, .legend button { white-space:nowrap; }
   .legend button { background:none; border:none; color:var(--sub); font-size:12px; padding:6px 0; }
   .legend button.off { opacity:.35; text-decoration:line-through; }
   .env-row { display:flex; align-items:center; justify-content:space-between; gap:10px; padding:8px 0; border-top:1px solid var(--line); font-size:14px; }
@@ -300,8 +302,8 @@ async function refreshFavs() {
     try {
       const p = await getPrice(c);
       const fb = favBars[c];
-      if (!fb || Date.now() - fb.t > 30 * 60e3) favBars[c] = { bars: (await getDaily(c, 60)).bars, t: Date.now() };
-      p.sig = envSignal(withLive(favBars[c].bars, p.price));
+      if (!fb || Date.now() - fb.t > 30 * 60e3) favBars[c] = { bars: (await getDaily(c, 100)).bars, t: Date.now() };
+      p.sig = comboAnalyze(favBars[c].bars, p.price);
       favLive[c] = p; renderFavs(); $("#home-msg").innerHTML = "";
     }
     catch (e) { showErr("#home-msg", e); return; }
@@ -379,40 +381,80 @@ function renderTrend() {
 }
 /* ---------- Envelope (기간·상승률·하락률 조정 가능) ---------- */
 const ENV_COL = { up: "#ca68d2", mid: "#e1003a", dn: "#6a9fd0" };
-let envCfg = Object.assign({ n: 13, up: 8, dn: 8 }, store.get("env_cfg", {}));
-let lines = Object.assign({ ma50: true, ma200: true, env: true }, store.get("lines", {}));
+let envCfg = Object.assign({ n: 13, up: 8, dn: 8, stop: 0 }, store.get("env_cfg", {}));
+let lines = Object.assign({ ma50: true, ma200: true, env: true, bb: true }, store.get("lines", {}));
 const SIG = { buy: "매수", sell: "매도", hold: "보류" };
+// 전 종목 10년 백테스트 결과 (Envelope 13/8% 기준, results/combos_report.md)
+const BT = { 0: [63.7, 1.91], 15: [62.4, 1.33], 10: [59.8, 1.31] };
 function withLive(bars, price) {          // 장중이면 오늘 종가 자리에 현재가를 넣어 계산
   const c = bars.map(x => x.c);
   if (price && bars.length && bars[bars.length - 1].d === ymd(kstNow())) c[c.length - 1] = price;
   return c;
 }
-// 보라(상한) 이상 → 매도, 파랑(하한) 이하 → 매수, 그 사이 → 보류
-function envSignal(c) {
-  if (!c || c.length < envCfg.n) return null;
-  const i = c.length - 1, m = sma(c, envCfg.n, i), u = m * (1 + envCfg.up / 100), d = m * (1 - envCfg.dn / 100), px = c[i];
-  const key = px >= u ? "sell" : px <= d ? "buy" : "hold";
-  return { key, label: SIG[key], u, m, d, px, pos: (px - d) / (u - d) * 100 };
+function stdev(a, n, i) { if (i < n - 1) return NaN; const m = sma(a, n, i); let v = 0; for (let k = i - n + 1; k <= i; k++) v += (a[k] - m) ** 2; return Math.sqrt(v / (n - 1)); }
+/* 매수: 종가가 Envelope 하한(파랑) 이하 AND 볼린저(20,2) 하단 이하 → 다음 날 시가 매수
+   매도: 종가가 Envelope 중심선(빨강) 이상 복귀, 또는 손절가 도달, 또는 60거래일 경과 → 다음 날 시가 매도
+   (보유 중이 아닐 때 보라 상한선 이상이면 과열 → 매도 표시) */
+function comboAnalyze(bars, price) {
+  if (!bars || bars.length < Math.max(envCfg.n, 20) + 1) return null;
+  const c = withLive(bars, price), o = bars.map(x => x.o), n = c.length;
+  const m = c.map((_, i) => sma(c, envCfg.n, i)), lo = m.map(v => v * (1 - envCfg.dn / 100)), up = m.map(v => v * (1 + envCfg.up / 100));
+  const bbLo = c.map((_, i) => sma(c, 20, i) - 2 * stdev(c, 20, i));
+  const entry = c.map((v, i) => v <= lo[i] && v <= bbLo[i]), exitc = c.map((v, i) => v >= m[i]);
+  const stop = envCfg.stop;
+  let trades = [], open = null, pending = false, exitNow = null, i = Math.max(envCfg.n, 20);
+  while (i < n) {
+    if (!entry[i]) { i++; continue; }
+    if (i + 1 >= n) { pending = true; break; }
+    const e = i + 1, px = o[e] || c[e]; let j = e, reason = null;
+    for (; j < n; j++) {
+      if (exitc[j]) { reason = "target"; break; }
+      if (stop && c[j] <= px * (1 - stop / 100)) { reason = "stop"; break; }
+      if (j - e + 1 >= 60) { reason = "time"; break; }
+    }
+    if (j >= n) { open = { sig: i, e, px }; break; }
+    if (j + 1 >= n) { exitNow = { sig: i, e, px, xs: j, reason }; break; }
+    trades.push({ sig: i, e, xs: j, x: j + 1, r: (o[j + 1] || c[j + 1]) / px - 1 - 0.0025, reason });
+    i = j + 1;
+  }
+  const L = n - 1, px = c[L];
+  let key, why;
+  if (pending) { key = "buy"; why = "Envelope 하한과 볼린저 하단을 동시에 이탈했어요. 다음 날 시가 매수 신호입니다."; }
+  else if (exitNow) {
+    key = "sell";
+    why = exitNow.reason === "target" ? `중심선(빨강)에 복귀했어요. 매수가 ${won(exitNow.px)} 대비 ${((px / exitNow.px - 1) * 100).toFixed(1)}% · 목표 도달 매도`
+      : exitNow.reason === "stop" ? `손절가(-${stop}%)에 도달했어요. 손절 매도 신호입니다.` : "매수 후 60거래일이 지나 기간 만료 매도입니다.";
+  } else if (open) { key = "hold"; why = `${bars[open.e].d.slice(4, 6)}/${bars[open.e].d.slice(6)} 매수 신호 후 보유 중 (${won(open.px)}원, ${((px / open.px - 1) * 100).toFixed(1)}%). 목표 = 중심선 ${won(m[L])}원${stop ? `, 손절 ${won(open.px * (1 - stop / 100))}원` : ""}`; }
+  else if (px >= up[L]) { key = "sell"; why = "상한선(보라) 위 과열 구간이에요. 보유 중이면 차익 실현을 고려할 자리입니다."; }
+  else { key = "hold"; why = "매수 조건(Envelope 하한 + 볼린저 하단)을 기다리는 중이에요."; }
+  const wins = trades.filter(t => t.r > 0).length;
+  return { key, label: SIG[key], why, u: up[L], m: m[L], d: lo[L], b: bbLo[L], px, trades, open, pending, exitNow, bbLo,
+    hist: trades.length ? { n: trades.length, win: wins / trades.length * 100, avg: trades.reduce((a, t) => a + t.r, 0) / trades.length * 100 } : null };
 }
 function renderLegend() {
-  const items = [["price", "종가", "#eceef2"], ["ma50", "50일선", "#f5a524"], ["ma200", "200일선", "#2fbf71"], ["env", `Envelope(${envCfg.n}, ${envCfg.up}%)`, ENV_COL.mid]];
+  const items = [["price", "종가", "#eceef2"], ["ma50", "50일선", "#f5a524"], ["ma200", "200일선", "#2fbf71"], ["env", `Envelope(${envCfg.n}, ${envCfg.up}%)`, ENV_COL.mid], ["bb", "볼린저 하단", "#9aa0ab"]];
   $("#legend").innerHTML = items.map(([k, t, c]) => k === "price"
     ? `<span><i style="background:${c}"></i>${t}</span>`
     : `<button data-line="${k}" class="${lines[k] ? "" : "off"}"><i style="background:${c}"></i>${t}</button>`).join("");
 }
 function renderEnv() {
-  const fields = [["n", "기간", 1, 200], ["up", "상승률(%)", 0.5, 50], ["dn", "하락률(%)", 0.5, 50]];
-  let bands = "";
-  if (cur && cur.bars && cur.bars.length >= envCfg.n) {
-    const g = envSignal(withLive(cur.bars, cur.live && cur.live.price));
-    const why = g.key === "sell" ? "현재가가 상한선(보라) 위에 있어요" : g.key === "buy" ? "현재가가 하한선(파랑) 아래에 있어요" : "현재가가 밴드 안에 있어요";
-    bands = `<div class="bands"><div>상한<b style="color:${ENV_COL.up}">${won(g.u)}</b></div><div>중심<b style="color:${ENV_COL.mid}">${won(g.m)}</b></div><div>하한<b style="color:${ENV_COL.dn}">${won(g.d)}</b></div></div>
-      <div class="sub" style="margin-bottom:8px"><span class="sig ${g.key}">${g.label}</span> ${why} (밴드 안 ${Math.max(0, Math.min(100, g.pos)).toFixed(0)}%)</div>`;
-    $("#d-sig").innerHTML = `<span class="sig sigbig ${g.key}">Envelope ${g.label}</span>`;
+  const fields = [["n", "Envelope 기간", 1, 200], ["up", "상승률(%)", 0.5, 50], ["dn", "하락률(%)", 0.5, 50]];
+  let body = "";
+  const g = cur && cur.bars ? comboAnalyze(cur.bars, cur.live && cur.live.price) : null;
+  if (g) {
+    cur.combo = g;
+    const h = g.hist;
+    body = `<div class="bands"><div>상한<b style="color:${ENV_COL.up}">${won(g.u)}</b></div><div>중심(목표)<b style="color:${ENV_COL.mid}">${won(g.m)}</b></div><div>하한<b style="color:${ENV_COL.dn}">${won(g.d)}</b></div></div>
+      <div class="bands" style="grid-template-columns:1fr 1fr"><div>볼린저 하단<b>${won(g.b)}</b></div><div>현재가<b>${won(g.px)}</b></div></div>
+      <div style="margin:6px 0 10px"><span class="sig sigbig ${g.key}" style="margin:0 0 6px">${g.label}</span><div class="sub">${esc(g.why)}</div></div>
+      <div class="sub" style="margin-bottom:10px">이 종목 최근 ${(cur.bars.length / 250).toFixed(1)}년: ${h ? `신호 ${h.n}회 · 승률 <b style="color:var(--text)">${h.win.toFixed(0)}%</b> · 평균 ${h.avg >= 0 ? "+" : ""}${h.avg.toFixed(1)}%` : "완료된 신호 없음"}</div>`;
+    $("#d-sig").innerHTML = `<span class="sig sigbig ${g.key}">${g.label}</span>`;
   }
-  $("#d-env").innerHTML = `<h3>Envelope</h3>${bands}` + fields.map(([k, label]) =>
+  const bt = BT[envCfg.stop] || BT[0], std = envCfg.n === 13 && envCfg.up === 8 && envCfg.dn === 8;
+  $("#d-env").innerHTML = `<h3>매매 신호 · Envelope + 볼린저</h3>${body}` + fields.map(([k, label]) =>
     `<div class="env-row"><span>${label}</span><div class="step"><input inputmode="decimal" data-env-in="${k}" value="${envCfg[k]}"><button data-env-step="${k}" data-d="1">+</button><button data-env-step="${k}" data-d="-1">−</button></div></div>`).join("")
-    + `<div class="sub" style="margin-top:8px">중심선 = ${envCfg.n}일 이동평균, 상한·하한 = 중심선 ±${envCfg.up}%/${envCfg.dn}%</div>`;
+    + `<div class="env-row"><span>손절</span><div class="step">${[0, 10, 15].map(v => `<button data-stop="${v}" style="width:auto;padding:0 10px;${envCfg.stop === v ? "border-color:var(--text);font-weight:700" : "color:var(--sub)"}">${v ? "-" + v + "%" : "없음"}</button>`).join("")}</div></div>`
+    + `<div class="sub" style="margin-top:8px">전 종목 10년 검증${std ? "" : " (기본값 13·8% 기준)"}: 승률 ${bt[0]}%, 거래당 평균 +${bt[1]}% · 손절 없음이 승률은 가장 높지만 한 번에 큰 손실이 날 수 있어요.</div>`;
 }
 function setEnv(k, v) {
   const lim = { n: [1, 200, 1], up: [0.5, 50, 0.5], dn: [0.5, 50, 0.5] }[k];
@@ -423,6 +465,8 @@ function setEnv(k, v) {
 document.addEventListener("click", e => {
   const st = e.target.closest("[data-env-step]");
   if (st) { const k = st.dataset.envStep, step = k === "n" ? 1 : 0.5; setEnv(k, envCfg[k] + step * +st.dataset.d); return; }
+  const sp = e.target.closest("[data-stop]");
+  if (sp) { envCfg.stop = +sp.dataset.stop; store.set("env_cfg", envCfg); renderEnv(); drawChart(); return; }
   const ln = e.target.closest("[data-line]");
   if (ln) { lines[ln.dataset.line] = !lines[ln.dataset.line]; store.set("lines", lines); renderLegend(); drawChart(); }
 });
@@ -436,7 +480,9 @@ function drawChart() {
   const mid = all.map((_, i) => sma(all, envCfg.n, i));
   const series = [all.slice(s), all.map((_, i) => sma(all, 50, i)).slice(s), all.map((_, i) => sma(all, 200, i)).slice(s),
     mid.map(v => v * (1 + envCfg.up / 100)).slice(s), mid.slice(s), mid.map(v => v * (1 - envCfg.dn / 100)).slice(s)];
-  const shown = [true, lines.ma50, lines.ma200, lines.env, lines.env, lines.env];
+  const gA = comboAnalyze(cur.bars, cur.live && cur.live.price);
+  if (gA) series.push(gA.bbLo.slice(s));
+  const shown = [true, lines.ma50, lines.ma200, lines.env, lines.env, lines.env, lines.bb];
   const vals = series.filter((_, k) => shown[k]).flat().filter(Number.isFinite), lo = Math.min(...vals), hi = Math.max(...vals), pad = (hi - lo) * .08 || 1;
   const L = 0, R = W - 52, T = 8, B = H - 22;
   const X = i => L + i / (n - 1) * (R - L), Y = v => B - (v - lo + pad) / (hi - lo + 2 * pad) * (B - T);
@@ -449,26 +495,20 @@ function drawChart() {
   if (lines.ma200) line(series[2], "#2fbf71", 1.2);
   if (lines.ma50) line(series[1], "#f5a524", 1.2);
   if (lines.env) { line(series[3], ENV_COL.up, 2); line(series[4], ENV_COL.mid, 2); line(series[5], ENV_COL.dn, 2); }
+  if (gA && lines.bb) line(series[6], "#9aa0ab", 1);
   line(series[0], "#eceef2", 1.6);
-  if (lines.env) {                       // 보라선 위로 올라선 날 = 매도, 파랑선 아래로 내려간 날 = 매수
-    const P = series[0], U = series[3], D = series[5];
-    g.font = "bold 10px sans-serif"; g.textAlign = "center";
-    let lastS = -99, lastB = -99;
-    for (let i = 1; i < n; i++) {
-      if (![U[i], D[i], U[i - 1], D[i - 1]].every(Number.isFinite)) continue;
+  if (gA) {                              // 매수: 하한+볼린저 하단 동시 이탈한 날 / 매도: 중심선 복귀·손절·기간만료 날
+    const P = all, mk = (idx, buy) => {
+      const i = idx - s; if (i < 0 || i >= n) return;
       const x = Math.max(12, Math.min(R - 12, X(i)));
-      if (P[i] >= U[i] && P[i - 1] < U[i - 1] && i - lastS > 4) {
-        lastS = i;
-        const y = Y(P[i]) - 7; g.fillStyle = "#3182f6";
-        g.beginPath(); g.moveTo(x - 5, y - 7); g.lineTo(x + 5, y - 7); g.lineTo(x, y); g.fill();
-        g.fillText("매도", x, y - 10);
-      } else if (P[i] <= D[i] && P[i - 1] > D[i - 1] && i - lastB > 4) {
-        lastB = i;
-        const y = Y(P[i]) + 7; g.fillStyle = "#f04452";
-        g.beginPath(); g.moveTo(x - 5, y + 7); g.lineTo(x + 5, y + 7); g.lineTo(x, y); g.fill();
-        g.fillText("매수", x, y + 18);
-      }
-    }
+      g.font = "bold 10px sans-serif"; g.textAlign = "center";
+      if (buy) { const y = Y(P[idx]) + 7; g.fillStyle = "#f04452"; g.beginPath(); g.moveTo(x - 5, y + 7); g.lineTo(x + 5, y + 7); g.lineTo(x, y); g.fill(); g.fillText("매수", x, y + 18); }
+      else { const y = Y(P[idx]) - 7; g.fillStyle = "#3182f6"; g.beginPath(); g.moveTo(x - 5, y - 7); g.lineTo(x + 5, y - 7); g.lineTo(x, y); g.fill(); g.fillText("매도", x, y - 10); }
+    };
+    gA.trades.forEach(t => { mk(t.sig, true); mk(t.xs, false); });
+    if (gA.open) mk(gA.open.sig, true);
+    if (gA.exitNow) { mk(gA.exitNow.sig, true); mk(gA.exitNow.xs, false); }
+    if (gA.pending) mk(all.length - 1, true);
   }
 }
 $("#ranges").addEventListener("click", e => {
