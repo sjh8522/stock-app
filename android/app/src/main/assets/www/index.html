@@ -147,6 +147,19 @@
   .mdrop { position:absolute; z-index:20; top:42px; right:150px; background:#232731; border:1px solid #3a404c; border-radius:10px; overflow:hidden; box-shadow:0 8px 20px rgba(0,0,0,.4); }
   .mdrop button { display:block; width:84px; height:40px; border:none; background:none; color:var(--text); font-size:15px; }
   .mdrop button.on { color:#5aa0ff; font-weight:700; background:#2a2f3a; }
+  #d-sig { display:none; }
+  .sigbox { background:var(--card); border-radius:14px; padding:10px 12px; margin-top:8px; }
+  .sigbox:empty { display:none; }
+  .sb-h { display:flex; align-items:center; justify-content:space-between; gap:6px; font-size:13px; font-weight:700; }
+  .sb-h .sig { margin:0; font-size:13px; padding:3px 9px; }
+  .sb-why { font-size:11.5px; color:var(--sub); line-height:1.45; margin:6px 0 4px; }
+  .sb-row { display:flex; justify-content:space-between; align-items:baseline; font-size:12px; color:var(--sub); padding:1px 0; }
+  .sb-row b { font-size:13.5px; color:var(--text); font-variant-numeric:tabular-nums; }
+  .sb-gap { font-size:11px; color:var(--sub); line-height:1.5; margin-top:4px; }
+  .sb-lock { display:block; margin:4px 0 0 auto; background:none; border:none; color:#4a505c; font-size:11px; padding:4px 0; }
+  .sec { cursor:pointer; user-select:none; display:flex; align-items:center; }
+  .sec .arw { margin-left:auto; color:var(--sub); font-size:13px; font-weight:500; transition:transform .15s; }
+  .sec.open .arw { transform:rotate(180deg); }
   .spin { text-align:center; color:var(--sub); padding:30px; font-size:14px; }
 </style>
 </head>
@@ -193,6 +206,7 @@
       <div id="d-sig"></div>
       <div class="live"><span class="dot" id="d-dot"></span><span id="d-live">불러오는 중…</span></div>
       <div class="hbands" id="d-bands"></div>
+      <div class="sigbox" id="d-sigbox"></div>
     </div>
     <div class="hero-r">
       <div class="qgrid" id="d-info"></div>
@@ -495,6 +509,11 @@ async function verifyTick() {               // 목록 종목을 한국투자증�
   }
   verifyBusy = false; renderTrade();
 }
+const secOpen = {};      // 눌러서 펼친 구간 (처음엔 모두 접힘)
+document.addEventListener("click", e => {
+  const h = e.target.closest("[data-sec]"); if (!h) return;
+  secOpen[h.dataset.sec] = !secOpen[h.dataset.sec]; renderTrade();
+});
 function renderTrade() {
   if (!scan) return;
   const g = tradeGroups(), on = liveDay(), st = scan.stats || {};
@@ -502,9 +521,10 @@ function renderTrade() {
   $("#trade-meta").innerHTML = `${esc(scan.updated)} 스캔 · ${scan.scanned.toLocaleString()}종목 중 자동 선별${scanExDown ? " · 하락추세 제외" : ""}<br>`
     + (on ? `<span style="color:var(--up)">● 장중 자동 감시 중</span> · 1분마다 실시간 가격으로 다시 확인` : "장 마감 · 다음 장중에 실시간 자동 감시")
     + ` · 반등 매수 10년 검증 승률 ${st.bounce_win || 62.1}%`;
-  const sec = (t, sub, arr, max) => `<div class="sec">${t}<span>${sub} ${arr.length}</span></div>` + (arr.length ? arr.slice(0, max).map(([x, info]) => stockRow(x, info, live[x.code])).join("") : `<div class="empty" style="padding:12px">해당 종목 없음</div>`);
-  $("#trade-list").innerHTML = sec("① 매수 신호", "반등 확인", g.buy, 50) + sec("② 매도 신호", "고점 꺾임 · 매도선 과열", g.sell, 50)
-    + sec("③ 매수 대기", "매수선 이탈", g.wait, 50) + sec("④ 감시 중", "매수선 근접 · 가까운 순", g.near, 40);
+  const sec = (id, t, sub, arr, max) => `<div class="sec ${secOpen[id] ? "open" : ""}" data-sec="${id}">${t}<span>${sub} ${arr.length}</span><span class="arw">▾</span></div>`
+    + (!secOpen[id] ? "" : arr.length ? arr.slice(0, max).map(([x, info]) => stockRow(x, info, live[x.code])).join("") : `<div class="empty" style="padding:12px">해당 종목 없음</div>`);
+  $("#trade-list").innerHTML = sec("buy", "① 매수 신호", "반등 확인", g.buy, 50) + sec("sell", "② 매도 신호", "고점 꺾임 · 매도선 과열", g.sell, 50)
+    + sec("wait", "③ 매수 대기", "매수선 이탈", g.wait, 50) + sec("near", "④ 감시 중", "매수선 근접 · 가까운 순", g.near, 40);
 }
 let monitorBusy = false, lastMonitor = 0;
 async function monitorTick() {               // 장중 1분마다 후보 종목 실시간 확인
@@ -583,7 +603,7 @@ async function openDetail(code) {
   const s = NAME[code] || [code, code, ""];
   cur = { code, name: s[1], market: s[2], bars: null, live: null }; Object.keys(pan).forEach(k => pan[k] = 0); cur.cross = null;
   $("#d-title").textContent = s[1]; $("#d-code").textContent = `${code}${s[2] ? " · " + s[2] : ""}`;
-  $("#d-price").textContent = "-"; $("#d-chg").textContent = ""; $("#d-sig").innerHTML = ""; $("#d-bands").innerHTML = ""; $("#d-hl").innerHTML = ""; $("#d-msg").innerHTML = "";
+  $("#d-price").textContent = "-"; $("#d-chg").textContent = ""; $("#d-sig").innerHTML = ""; $("#d-bands").innerHTML = ""; $("#d-hl").innerHTML = ""; $("#d-sigbox").innerHTML = ""; $("#d-msg").innerHTML = "";
   $("#d-info").innerHTML = ""; $("#d-trend").innerHTML = `<div class="spin">추세 조건 계산 중…</div>`;
   $("#d-star").classList.toggle("on", favs.includes(code));
   renderLegend(); renderEnv(); drawChart();
@@ -754,6 +774,15 @@ function openGaps(bars) {
   }
   return { above, below };
 }
+function gapCompact() {
+  if (!cur || !cur.bars) return "";
+  const G = openGaps(cur.bars), px = (cur.live && cur.live.price) || cur.bars[cur.bars.length - 1].c;
+  const up = G.above.filter(g => g.bottom > px).sort((a, b) => a.bottom - b.bottom)[0];
+  const dn = G.below.filter(g => g.top < px).sort((a, b) => b.top - a.top)[0];
+  if (!up && !dn) return `<div class="sb-gap">미체결 갭: 없음</div>`;
+  return `<div class="sb-gap">` + (up ? `▲ 위 갭 ${won(up.bottom)} <b style="color:var(--up)">+${((up.bottom / px - 1) * 100).toFixed(1)}%</b><br>` : "")
+    + (dn ? `▼ 아래 갭 ${won(dn.top)} <b style="color:var(--down)">${((dn.top / px - 1) * 100).toFixed(1)}%</b>` : "") + `</div>`;
+}
 function gapHtml() {
   if (!cur || !cur.bars) return "";
   const G = openGaps(cur.bars), px = (cur.live && cur.live.price) || cur.bars[cur.bars.length - 1].c;
@@ -797,7 +826,7 @@ function renderPred() {
     <div class="sub" style="margin-top:6px;font-size:12px">예상 가격은 "이 가격에 오면 신호가 나는 자리"를 계산한 값이에요. 실제로 그 가격까지 움직인다는 보장은 아닙니다.</div>`;
 }
 function renderLegend() {
-  const items = [["price", "캔들", "#eceef2"], ...MAS.map(([p, c]) => ["ma" + p, p + "일", c]), ["env", `Envelope(${envCfg.n}, ${envCfg.up}%)`, ENV_COL.mid], ["bb", "볼린저 하단", "#9aa0ab"], ["gapnote", "미체결 갭", "#f5a524"]];
+  const items = [["price", "캔들", "#eceef2"], ...MAS.map(([p, c]) => ["ma" + p, p + "일", c])];   // Envelope·볼린저·갭 범례는 숨김
   $("#legend").innerHTML = items.map(([k, t, c]) => k === "price" || k === "gapnote"
     ? `<span><i style="background:${c}"></i>${t}</span>`
     : `<button data-line="${k}" class="${lines[k] ? "" : "off"}"><i style="background:${c}"></i>${t}</button>`).join("");
@@ -811,25 +840,27 @@ function renderEnv() {
     cur.combo = g;
     const h = g.hist;
     $("#d-bands").innerHTML = `<div><span>상한</span><b style="color:${ENV_COL.up}">${won(g.u)}</b></div><div><span>중심(목표)</span><b style="color:${ENV_COL.mid}">${won(g.m)}</b></div><div><span>하한</span><b style="color:${ENV_COL.dn}">${won(g.d)}</b></div>`;
-    body = `      <div class="bands" style="grid-template-columns:1fr 1fr"><div>하단<b>${won(g.b)}</b></div><div>현재가<b>${won(g.px)}</b></div></div>
-      <div style="margin:6px 0 10px"><span class="sig sigbig ${g.key}" style="margin:0 0 6px">${g.label}</span><div class="sub">${esc(g.why)}</div></div>
-      ${gapHtml()}
-`;
+    $("#d-sigbox").innerHTML = `<div class="sb-h">매매 신호<span class="sig ${g.key}">${g.label}</span></div>
+      <div class="sb-why">${esc(g.why)}</div>
+      <div class="sb-row"><span>하단</span><b>${won(g.b)}</b></div><div class="sb-row"><span>현재가</span><b>${won(g.px)}</b></div>
+      ${gapCompact()}<button class="sb-lock" data-pin="${adminOn ? "lock" : "open"}">${adminOn ? "🔓 잠그기" : "🔒 제작자 설정"}</button>`;
+    body = "";
     $("#d-sig").innerHTML = `<span class="sig sigbig ${g.key}">${g.label}</span>`;
   }
   const bt = BT[envCfg.stop], std = envCfg.n === 13 && envCfg.up === 8 && envCfg.dn === 8;
   const lockUi = pinOpen
     ? `<div class="env-row"><span>제작자 비밀번호</span><div class="step"><input id="pin" type="password" inputmode="numeric" autocomplete="off" style="width:96px"><button data-pin="ok" style="width:auto;padding:0 12px">확인</button><button data-pin="cancel" style="width:auto;padding:0 12px">취소</button></div></div>${pinMsg ? `<div class="sub" style="color:var(--up)">${pinMsg}</div>` : ""}`
     : `<div style="text-align:right;margin-top:4px"><button data-pin="open" style="background:none;border:none;color:#4a505c;font-size:12px;padding:8px 0">🔒 제작자 설정</button></div>`;
+  $("#d-env").style.display = adminOn || pinOpen ? "" : "none";     // 아래 카드는 제작자 설정용으로만 사용
   if (!adminOn) {
     const old = $("#pin"), keep = old ? old.value : null, focused = old && document.activeElement === old;
-    $("#d-env").innerHTML = `<h3>매매 신호</h3>${body}${lockUi}`;
+    $("#d-env").innerHTML = pinOpen ? `<h3>제작자 설정</h3>${lockUi}` : "";
     const pin = $("#pin");
     if (pin && keep !== null) { pin.value = keep; if (focused) pin.focus(); }
     else if (pin) setTimeout(() => pin.focus(), 50);
     return;
   }
-  $("#d-env").innerHTML = `<h3>매매 신호 · Envelope + 볼린저</h3>${body}<div class="sub" style="margin:4px 0 6px;color:var(--warn)">제작자 설정 (잠금 해제됨)</div>` + fields.map(([k, label]) =>
+  $("#d-env").innerHTML = `<h3>제작자 설정 · Envelope + 볼린저</h3><div class="sub" style="margin:4px 0 6px;color:var(--warn)">잠금 해제됨</div>` + fields.map(([k, label]) =>
     `<div class="env-row"><span>${label}</span><div class="step"><input inputmode="decimal" data-env-in="${k}" value="${envCfg[k]}"><button data-env-step="${k}" data-d="1">+</button><button data-env-step="${k}" data-d="-1">−</button></div></div>`).join("")
     + `<div class="env-row"><span>손절</span><div class="step">${[0, 10, 15].map(v => `<button data-stop="${v}" style="width:auto;padding:0 10px;${envCfg.stop === v ? "border-color:var(--text);font-weight:700" : "color:var(--sub)"}">${v ? "-" + v + "%" : "없음"}</button>`).join("")}</div></div>`
     + `<div class="sub" style="margin-top:8px">${bt ? `전 종목 10년 검증${std ? "" : " (기본값 13·8% 기준)"}: 반등 확인 매수 승률 ${bt[0]}%, 거래당 평균 +${bt[1]}%` : "이 손절 설정은 아직 검증하지 않았어요 (검증값: 손절 -10%)."}</div>
@@ -850,7 +881,7 @@ document.addEventListener("click", e => {
     if (a === "ok") { tryPin(); return; }
     pinOpen = a === "open"; pinMsg = "";
     if (a === "lock") adminOn = false;
-    renderEnv(); return;
+    renderEnv(); if (pinOpen) setTimeout(() => $("#d-env").scrollIntoView({ behavior: "smooth", block: "center" }), 60); return;
   }
   const sp = e.target.closest("[data-stop]");
   if (sp) { envCfg.stop = +sp.dataset.stop; store.set("env_cfg_v2", envCfg); renderEnv(); drawChart(); return; }
