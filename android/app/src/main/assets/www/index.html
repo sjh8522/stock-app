@@ -381,7 +381,21 @@ function renderTrend() {
 }
 /* ---------- Envelope (기간·상승률·하락률 조정 가능) ---------- */
 const ENV_COL = { up: "#ca68d2", mid: "#e1003a", dn: "#6a9fd0" };
-let envCfg = Object.assign({ n: 13, up: 8, dn: 8, stop: 0 }, store.get("env_cfg", {}));
+let envCfg = Object.assign({ n: 13, up: 8, dn: 8, stop: 10 }, store.get("env_cfg_v2", {}));
+// 제작자 설정 잠금 (PIN의 SHA-256 값만 저장 · 앱 재시작 시 다시 잠김)
+const ADMIN_HASH = "0edc6ac704ea638866a0d78a878ce9cc3b9f9c5821a0ae3811c9b73c22654722";
+let adminOn = false, pinOpen = false, pinMsg = "";
+async function sha256(t) {
+  const b = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(t));
+  return [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, "0")).join("");
+}
+async function tryPin() {
+  const v = ($("#pin") || {}).value || "";
+  try { adminOn = (await sha256(v.trim())) === ADMIN_HASH; } catch (e) { adminOn = false; }
+  pinMsg = adminOn ? "" : "비밀번호가 맞지 않아요.";
+  if (adminOn) pinOpen = false;
+  renderEnv();
+}
 let lines = Object.assign({ ma50: true, ma200: true, env: true, bb: true }, store.get("lines", {}));
 const SIG = { buy: "매수", sell: "매도", hold: "보류" };
 // 전 종목 10년 백테스트 결과 (Envelope 13/8% 기준, results/combos_report.md)
@@ -451,25 +465,46 @@ function renderEnv() {
     $("#d-sig").innerHTML = `<span class="sig sigbig ${g.key}">${g.label}</span>`;
   }
   const bt = BT[envCfg.stop] || BT[0], std = envCfg.n === 13 && envCfg.up === 8 && envCfg.dn === 8;
-  $("#d-env").innerHTML = `<h3>매매 신호 · Envelope + 볼린저</h3>${body}` + fields.map(([k, label]) =>
+  const lockUi = pinOpen
+    ? `<div class="env-row"><span>제작자 비밀번호</span><div class="step"><input id="pin" type="password" inputmode="numeric" autocomplete="off" style="width:96px"><button data-pin="ok" style="width:auto;padding:0 12px">확인</button><button data-pin="cancel" style="width:auto;padding:0 12px">취소</button></div></div>${pinMsg ? `<div class="sub" style="color:var(--up)">${pinMsg}</div>` : ""}`
+    : `<div style="text-align:right;margin-top:4px"><button data-pin="open" style="background:none;border:none;color:#4a505c;font-size:12px;padding:8px 0">🔒 제작자 설정</button></div>`;
+  if (!adminOn) {
+    const old = $("#pin"), keep = old ? old.value : null, focused = old && document.activeElement === old;
+    $("#d-env").innerHTML = `<h3>매매 신호</h3>${body}${lockUi}`;
+    const pin = $("#pin");
+    if (pin && keep !== null) { pin.value = keep; if (focused) pin.focus(); }
+    else if (pin) setTimeout(() => pin.focus(), 50);
+    return;
+  }
+  $("#d-env").innerHTML = `<h3>매매 신호 · Envelope + 볼린저</h3>${body}<div class="sub" style="margin:4px 0 6px;color:var(--warn)">제작자 설정 (잠금 해제됨)</div>` + fields.map(([k, label]) =>
     `<div class="env-row"><span>${label}</span><div class="step"><input inputmode="decimal" data-env-in="${k}" value="${envCfg[k]}"><button data-env-step="${k}" data-d="1">+</button><button data-env-step="${k}" data-d="-1">−</button></div></div>`).join("")
     + `<div class="env-row"><span>손절</span><div class="step">${[0, 10, 15].map(v => `<button data-stop="${v}" style="width:auto;padding:0 10px;${envCfg.stop === v ? "border-color:var(--text);font-weight:700" : "color:var(--sub)"}">${v ? "-" + v + "%" : "없음"}</button>`).join("")}</div></div>`
-    + `<div class="sub" style="margin-top:8px">전 종목 10년 검증${std ? "" : " (기본값 13·8% 기준)"}: 승률 ${bt[0]}%, 거래당 평균 +${bt[1]}% · 손절 없음이 승률은 가장 높지만 한 번에 큰 손실이 날 수 있어요.</div>`;
+    + `<div class="sub" style="margin-top:8px">전 종목 10년 검증${std ? "" : " (기본값 13·8% 기준)"}: 승률 ${bt[0]}%, 거래당 평균 +${bt[1]}% · 손절 없음이 승률은 가장 높지만 한 번에 큰 손실이 날 수 있어요.</div>
+    <div style="text-align:right"><button data-pin="lock" style="background:none;border:none;color:var(--sub);font-size:12px;padding:8px 0">🔒 다시 잠그기</button></div>`;
 }
 function setEnv(k, v) {
   const lim = { n: [1, 200, 1], up: [0.5, 50, 0.5], dn: [0.5, 50, 0.5] }[k];
   v = Math.round(Math.min(lim[1], Math.max(lim[0], +v || lim[0])) / lim[2]) * lim[2];
-  envCfg[k] = k === "n" ? Math.round(v) : +v.toFixed(1); store.set("env_cfg", envCfg);
+  envCfg[k] = k === "n" ? Math.round(v) : +v.toFixed(1); store.set("env_cfg_v2", envCfg);
   renderEnv(); renderLegend(); drawChart();
 }
 document.addEventListener("click", e => {
   const st = e.target.closest("[data-env-step]");
   if (st) { const k = st.dataset.envStep, step = k === "n" ? 1 : 0.5; setEnv(k, envCfg[k] + step * +st.dataset.d); return; }
+  const pn = e.target.closest("[data-pin]");
+  if (pn) {
+    const a = pn.dataset.pin;
+    if (a === "ok") { tryPin(); return; }
+    pinOpen = a === "open"; pinMsg = "";
+    if (a === "lock") adminOn = false;
+    renderEnv(); return;
+  }
   const sp = e.target.closest("[data-stop]");
-  if (sp) { envCfg.stop = +sp.dataset.stop; store.set("env_cfg", envCfg); renderEnv(); drawChart(); return; }
+  if (sp) { envCfg.stop = +sp.dataset.stop; store.set("env_cfg_v2", envCfg); renderEnv(); drawChart(); return; }
   const ln = e.target.closest("[data-line]");
   if (ln) { lines[ln.dataset.line] = !lines[ln.dataset.line]; store.set("lines", lines); renderLegend(); drawChart(); }
 });
+document.addEventListener("keydown", e => { if (e.target.id === "pin" && e.key === "Enter") tryPin(); });
 document.addEventListener("change", e => { const t = e.target.closest("[data-env-in]"); if (t) setEnv(t.dataset.envIn, t.value); });
 
 function drawChart() {
