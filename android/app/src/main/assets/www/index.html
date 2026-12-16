@@ -163,6 +163,10 @@
   .wr { font-size:12px; color:var(--sub); white-space:nowrap; margin-bottom:2px; }
   .wr b { font-size:15px; font-weight:800; margin-left:2px; }
   .wr span { display:block; font-size:10.5px; }
+  .pnow { display:flex; align-items:baseline; gap:8px; flex-wrap:wrap; background:#232731; border-radius:10px; padding:9px 12px; margin:2px 0 6px; }
+  .pnow span { font-size:13px; color:var(--sub); }
+  .pnow b { font-size:20px; font-weight:800; font-variant-numeric:tabular-nums; }
+  .pnow em { font-style:normal; font-size:14px; font-weight:700; font-variant-numeric:tabular-nums; margin-left:auto; }
   .spin { text-align:center; color:var(--sub); padding:30px; font-size:14px; }
 </style>
 </head>
@@ -835,7 +839,9 @@ function renderPred() {
   const pct = v => `${v >= px ? "+" : ""}${((v / px - 1) * 100).toFixed(1)}%`;
   const rowp = (k, v, col, note) => `<div class="env-row"><span>${k}${note ? `<div class="sub" style="font-size:12px">${note}</div>` : ""}</span><b style="color:${col};font-variant-numeric:tabular-nums;text-align:right;white-space:nowrap">${won(v)}원<div class="sub" style="font-size:12px;font-weight:400">${pct(v)}</div></b></div>`;
   const bt = LIMIT_BT;
-  el.innerHTML = `<h3>내일 예상 가격 · 선매수/선매도</h3>
+  const L = cur.live, cls = L ? (L.rate > 0 ? "up" : L.rate < 0 ? "down" : "flat") : "flat";
+  const nowLine = `<div class="pnow"><span>현재가</span><b class="${cls}">${won(px)}원</b>${L ? `<em class="${cls}">${L.chg > 0 ? "▲" : L.chg < 0 ? "▼" : ""} ${won(Math.abs(L.chg))} (${L.rate > 0 ? "+" : ""}${L.rate.toFixed(2)}%)</em>` : ""}</div>`;
+  el.innerHTML = `<h3>내일 예상 가격 · 선매수/선매도</h3>${nowLine}
     ${rowp("선매수 지정가", pBuy, "var(--up)", "내일 이 가격 이하로 내려오면 매수선·볼린저 하단 도달")}
     ${rowp("선매도 지정가 ①", pMid, "var(--down)", "내일 중심선(빨강) 도달가 · 1차 목표")}
     ${rowp("선매도 지정가 ②", pUp, ENV_COL.up, "내일 보라선 도달가 · 과열 구간")}
