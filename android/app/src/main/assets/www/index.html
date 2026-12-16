@@ -81,6 +81,11 @@
   .step button { width:40px; height:40px; border-radius:10px; border:1px solid var(--line); background:#232731; font-size:18px; }
   .bands { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:8px; margin:4px 0 10px; text-align:center; font-size:12px; color:var(--sub); }
   .bands b { display:block; font-size:15px; color:var(--text); font-variant-numeric:tabular-nums; }
+  .sig { display:inline-block; font-size:12px; font-weight:800; padding:3px 8px; border-radius:7px; margin-top:4px; }
+  .sig.buy { background:rgba(240,68,82,.16); color:var(--up); }
+  .sig.sell { background:rgba(49,130,246,.18); color:var(--down); }
+  .sig.hold { background:#262a33; color:var(--sub); }
+  .sigbig { font-size:15px; padding:6px 12px; margin-top:10px; }
   .spin { text-align:center; color:var(--sub); padding:30px; font-size:14px; }
 </style>
 </head>
@@ -104,6 +109,7 @@
     <div class="nm" id="d-code"></div>
     <div class="price" id="d-price">-</div>
     <div class="chg" id="d-chg"></div>
+    <div id="d-sig"></div>
     <div class="live"><span class="dot" id="d-dot"></span><span id="d-live">불러오는 중…</span></div>
   </div>
   <div class="ranges" id="ranges">
@@ -267,10 +273,11 @@ document.addEventListener("click", e => {
 
 /* ---------- 홈: 검색 + 관심 종목 ---------- */
 let favs = store.get("favs", ["005930", "000660"]);
-const favLive = {};
+const favLive = {}, favBars = {};
 function row(code, name, market, p) {
   const cls = !p ? "" : p.rate > 0 ? "up" : p.rate < 0 ? "down" : "flat";
-  const pr = p ? `<div class="p">${won(p.price)}</div><div class="c ${cls}">${p.rate > 0 ? "+" : ""}${p.rate.toFixed(2)}%</div>` : `<div class="c" style="color:var(--sub)">›</div>`;
+  const badge = p && p.sig ? `<div><span class="sig ${p.sig.key}">${p.sig.label}</span></div>` : "";
+  const pr = p ? `<div class="p">${won(p.price)}</div><div class="c ${cls}">${p.rate > 0 ? "+" : ""}${p.rate.toFixed(2)}%</div>${badge}` : `<div class="c" style="color:var(--sub)">›</div>`;
   return `<div class="item" data-code="${esc(code)}"><div><div class="nm">${esc(name)}</div><div class="cd">${esc(code)}${market ? " · " + esc(market) : ""}</div></div><div class="r">${pr}</div></div>`;
 }
 function renderFavs() {
@@ -290,7 +297,13 @@ $("#q").addEventListener("input", () => {
 async function refreshFavs() {
   for (const c of favs.slice()) {
     if (stack[stack.length - 1] !== "home") return;
-    try { favLive[c] = await getPrice(c); renderFavs(); $("#home-msg").innerHTML = ""; }
+    try {
+      const p = await getPrice(c);
+      const fb = favBars[c];
+      if (!fb || Date.now() - fb.t > 30 * 60e3) favBars[c] = { bars: (await getDaily(c, 60)).bars, t: Date.now() };
+      p.sig = envSignal(withLive(favBars[c].bars, p.price));
+      favLive[c] = p; renderFavs(); $("#home-msg").innerHTML = "";
+    }
     catch (e) { showErr("#home-msg", e); return; }
   }
 }
@@ -306,7 +319,7 @@ async function openDetail(code) {
   const s = NAME[code] || [code, code, ""];
   cur = { code, name: s[1], market: s[2], bars: null, live: null };
   $("#d-title").textContent = s[1]; $("#d-code").textContent = `${code}${s[2] ? " · " + s[2] : ""}`;
-  $("#d-price").textContent = "-"; $("#d-chg").textContent = ""; $("#d-msg").innerHTML = "";
+  $("#d-price").textContent = "-"; $("#d-chg").textContent = ""; $("#d-sig").innerHTML = ""; $("#d-msg").innerHTML = "";
   $("#d-info").innerHTML = ""; $("#d-trend").innerHTML = `<div class="spin">추세 조건 계산 중…</div>`;
   $("#d-star").classList.toggle("on", favs.includes(code));
   renderLegend(); renderEnv(); drawChart();
@@ -368,6 +381,19 @@ function renderTrend() {
 const ENV_COL = { up: "#ca68d2", mid: "#e1003a", dn: "#6a9fd0" };
 let envCfg = Object.assign({ n: 13, up: 8, dn: 8 }, store.get("env_cfg", {}));
 let lines = Object.assign({ ma50: true, ma200: true, env: true }, store.get("lines", {}));
+const SIG = { buy: "매수", sell: "매도", hold: "보류" };
+function withLive(bars, price) {          // 장중이면 오늘 종가 자리에 현재가를 넣어 계산
+  const c = bars.map(x => x.c);
+  if (price && bars.length && bars[bars.length - 1].d === ymd(kstNow())) c[c.length - 1] = price;
+  return c;
+}
+// 보라(상한) 이상 → 매도, 파랑(하한) 이하 → 매수, 그 사이 → 보류
+function envSignal(c) {
+  if (!c || c.length < envCfg.n) return null;
+  const i = c.length - 1, m = sma(c, envCfg.n, i), u = m * (1 + envCfg.up / 100), d = m * (1 - envCfg.dn / 100), px = c[i];
+  const key = px >= u ? "sell" : px <= d ? "buy" : "hold";
+  return { key, label: SIG[key], u, m, d, px, pos: (px - d) / (u - d) * 100 };
+}
 function renderLegend() {
   const items = [["price", "종가", "#eceef2"], ["ma50", "50일선", "#f5a524"], ["ma200", "200일선", "#2fbf71"], ["env", `Envelope(${envCfg.n}, ${envCfg.up}%)`, ENV_COL.mid]];
   $("#legend").innerHTML = items.map(([k, t, c]) => k === "price"
@@ -378,12 +404,11 @@ function renderEnv() {
   const fields = [["n", "기간", 1, 200], ["up", "상승률(%)", 0.5, 50], ["dn", "하락률(%)", 0.5, 50]];
   let bands = "";
   if (cur && cur.bars && cur.bars.length >= envCfg.n) {
-    const c = cur.bars.map(x => x.c), i = c.length - 1, m = sma(c, envCfg.n, i), u = m * (1 + envCfg.up / 100), d = m * (1 - envCfg.dn / 100), px = c[i];
-    const pos = (px - d) / (u - d) * 100;
-    const where = px >= u ? ["상한선 돌파 · 과열 구간", "up"] : px <= d ? ["하한선 이탈 · 과매도 구간", "down"]
-      : pos >= 75 ? ["상한선 근처", "up"] : pos <= 25 ? ["하한선 근처", "down"] : ["밴드 중간", "flat"];
-    bands = `<div class="bands"><div>상한<b style="color:${ENV_COL.up}">${won(u)}</b></div><div>중심<b style="color:${ENV_COL.mid}">${won(m)}</b></div><div>하한<b style="color:${ENV_COL.dn}">${won(d)}</b></div></div>
-      <div class="sub" style="margin-bottom:8px">현재가 위치: <b class="${where[1]}">${where[0]}</b> (밴드 안 ${Math.max(0, Math.min(100, pos)).toFixed(0)}%)</div>`;
+    const g = envSignal(withLive(cur.bars, cur.live && cur.live.price));
+    const why = g.key === "sell" ? "현재가가 상한선(보라) 위에 있어요" : g.key === "buy" ? "현재가가 하한선(파랑) 아래에 있어요" : "현재가가 밴드 안에 있어요";
+    bands = `<div class="bands"><div>상한<b style="color:${ENV_COL.up}">${won(g.u)}</b></div><div>중심<b style="color:${ENV_COL.mid}">${won(g.m)}</b></div><div>하한<b style="color:${ENV_COL.dn}">${won(g.d)}</b></div></div>
+      <div class="sub" style="margin-bottom:8px"><span class="sig ${g.key}">${g.label}</span> ${why} (밴드 안 ${Math.max(0, Math.min(100, g.pos)).toFixed(0)}%)</div>`;
+    $("#d-sig").innerHTML = `<span class="sig sigbig ${g.key}">Envelope ${g.label}</span>`;
   }
   $("#d-env").innerHTML = `<h3>Envelope</h3>${bands}` + fields.map(([k, label]) =>
     `<div class="env-row"><span>${label}</span><div class="step"><input inputmode="decimal" data-env-in="${k}" value="${envCfg[k]}"><button data-env-step="${k}" data-d="1">+</button><button data-env-step="${k}" data-d="-1">−</button></div></div>`).join("")
@@ -425,6 +450,26 @@ function drawChart() {
   if (lines.ma50) line(series[1], "#f5a524", 1.2);
   if (lines.env) { line(series[3], ENV_COL.up, 2); line(series[4], ENV_COL.mid, 2); line(series[5], ENV_COL.dn, 2); }
   line(series[0], "#eceef2", 1.6);
+  if (lines.env) {                       // 보라선 위로 올라선 날 = 매도, 파랑선 아래로 내려간 날 = 매수
+    const P = series[0], U = series[3], D = series[5];
+    g.font = "bold 10px sans-serif"; g.textAlign = "center";
+    let lastS = -99, lastB = -99;
+    for (let i = 1; i < n; i++) {
+      if (![U[i], D[i], U[i - 1], D[i - 1]].every(Number.isFinite)) continue;
+      const x = Math.max(12, Math.min(R - 12, X(i)));
+      if (P[i] >= U[i] && P[i - 1] < U[i - 1] && i - lastS > 4) {
+        lastS = i;
+        const y = Y(P[i]) - 7; g.fillStyle = "#3182f6";
+        g.beginPath(); g.moveTo(x - 5, y - 7); g.lineTo(x + 5, y - 7); g.lineTo(x, y); g.fill();
+        g.fillText("매도", x, y - 10);
+      } else if (P[i] <= D[i] && P[i - 1] > D[i - 1] && i - lastB > 4) {
+        lastB = i;
+        const y = Y(P[i]) + 7; g.fillStyle = "#f04452";
+        g.beginPath(); g.moveTo(x - 5, y + 7); g.lineTo(x + 5, y + 7); g.lineTo(x, y); g.fill();
+        g.fillText("매수", x, y + 18);
+      }
+    }
+  }
 }
 $("#ranges").addEventListener("click", e => {
   const b = e.target.closest("[data-r]"); if (!b) return;
