@@ -360,7 +360,11 @@ fetch("stocks.json").then(r => r.json()).then(a => {
 
 /* ---------- 화면 전환 ---------- */
 const stack = ["home"];
+function clearKeyMsg() {           // 키가 저장돼 있으면 "API 키를 넣어 주세요" 안내 지우기
+  const m = $("#home-msg"); if (cfg && cfg.appkey && m && m.textContent.includes("API 키")) m.innerHTML = "";
+}
 function show(v) {
+  if (v === "home") clearKeyMsg();
   document.querySelectorAll(".view").forEach(x => x.classList.toggle("on", x.id === "v-" + v));
   window.scrollTo(0, 0); restartPolling();
 }
@@ -1231,6 +1235,7 @@ $("#s-save").addEventListener("click", async () => {
   try {
     const p = await getPrice("005930");
     $("#s-msg").innerHTML = `<div class="msg good">연결 성공! 삼성전자 현재가 ${won(p.price)}원</div>`;
+    clearKeyMsg(); verifyTick();
   } catch (e) { showErr("#s-msg", e); }
 });
 
