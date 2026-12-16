@@ -104,8 +104,7 @@ def scan_one(code, name, market, d):
         lists.append("near")
     if gap_up:
         lists.append("gap")
-    if not lists:
-        return None
+    # 조건 검색용으로 유동성 있는 전 종목을 담음 (lists 가 비어 있어도 포함)
     return {
         "code": code, "name": name, "market": market, "lists": lists, "down": bool(down),
         "price": round(c[i]), "change": round((c[i] / c[i - 1] - 1) * 100, 2),
@@ -113,7 +112,13 @@ def scan_one(code, name, market, d):
         "distLower": round(dist_lower, 1), "signal": signal_today, "bounce": bounce_today,
         "stop": round(c[i] * (1 - STOP)), "toMid": round((m13[i] / c[i] - 1) * 100, 1),
         "gapUp": gap_up, "gapDown": gap_dn,
-        "spark": [round(x) for x in c[-60:]],
+        "open": round(o[i]),
+        # 내일 선매수·선매도 지정가 (오늘 종가까지로 계산, backtest/limit.py 와 같은 수식)
+        "preBuy": round(min(0.92 * c[-12:].sum() / (13 - 0.92), bbl[i])),
+        "preMid": round(c[-12:].sum() / 12),
+        "preUp": round(1.08 * c[-12:].sum() / (13 - 1.08)),
+        # 장중 자동 감시용: 최근 19일 종가 (오늘 현재가를 더해 Envelope·볼린저를 다시 계산)
+        "c19": [round(x) for x in c[-19:]] if lists else None,
     }
 
 
@@ -142,15 +147,14 @@ def main():
                 rows.append(r)
         except Exception as e:  # 한 종목 오류로 전체가 멈추지 않게
             print("skip", code, e)
-    order = {"buy": lambda r: -r["change"], "near": lambda r: r["distLower"], "gap": lambda r: r["gapUp"]["dist"] if r["gapUp"] else 99}
-    counts = {k: sum(k in r["lists"] for r in rows) for k in order}
+    counts = {k: sum(k in r["lists"] for r in rows) for k in ("buy", "near", "gap")}
     out = {"updated": datetime.now(KST).strftime("%Y-%m-%d %H:%M"), "scanned": scanned, "demo": demo,
            "trendFilter": TREND_FILTER, "counts": counts, "stocks": rows,
            # 전 종목 10년 백테스트 (results/filters_report.md)
            "stats": {"bounce_win": 62.1, "bounce_avg": 1.06, "gapfill_20d": 62.7, "gapfill_60d": 76.5}}
     OUT.parent.mkdir(exist_ok=True)
     OUT.write_text(json.dumps(out, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
-    print(f"스캔 {scanned}종목 → 매수 {counts['buy']} · 근접 {counts['near']} · 갭 {counts['gap']} ({time.time()-t0:.0f}s)")
+    print(f"스캔 {scanned}종목 (조건검색 대상 {len(rows)}) → 매수 {counts['buy']} · 근접 {counts['near']} · 갭 {counts['gap']} ({time.time()-t0:.0f}s)")
 
 
 if __name__ == "__main__":
