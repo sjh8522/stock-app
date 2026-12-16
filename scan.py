@@ -90,7 +90,11 @@ def scan_one(code, name, market, d):
     over = bool(c[i] >= upper[i])
     down = is_downtrend(c, i)
     signal_today = bool(eb[i])
-    bounce_today = bool(eb[i - 1] and c[i] > c[i - 1] and c[i] > o[i])
+    # 두 번째 바닥만 매수 (백테스트 tune_report: 승률 63.3%, 평균 +1.69%) — 반등일 기준 3~30거래일 전에 이탈 이력
+    earlier = bool(eb[max(0, i - 30):i - 2].any())
+    first_bounce = bool(eb[i - 1] and c[i] > c[i - 1] and c[i] > o[i])
+    bounce_today = first_bounce and earlier
+    eb2 = bool(eb[max(0, i - 29):i - 1].any())   # 내일 반등할 경우의 '이전 이탈 이력' (장중 감시용)
     dist_lower = (c[i] / lower[i] - 1) * 100
     above, below = open_gaps(h, l, c)
     above = [g for g in above if g["bottom"] > c[i] and g["bottom"] <= c[i] * (1 + GAP_RANGE)]
@@ -123,7 +127,7 @@ def scan_one(code, name, market, d):
         "price": round(c[i]), "change": round((c[i] / c[i - 1] - 1) * 100, 2),
         "lower": round(lower[i]), "mid": round(m13[i]), "upper": round(upper[i]), "bb": round(bbl[i]),
         "distLower": round(dist_lower, 1), "signal": signal_today, "bounce": bounce_today,
-        "peak": peak_today, "over": over,
+        "peak": peak_today, "over": over, "eb2": eb2, "firstBounce": first_bounce and not earlier,
         "stop": round(c[i] * (1 - STOP)), "toMid": round((m13[i] / c[i] - 1) * 100, 1),
         "gapUp": gap_up, "gapDown": gap_dn,
         "open": round(o[i]),
@@ -165,7 +169,7 @@ def main():
     out = {"updated": datetime.now(KST).strftime("%Y-%m-%d %H:%M"), "scanned": scanned, "demo": demo,
            "trendFilter": TREND_FILTER, "counts": counts, "stocks": rows,
            # 전 종목 10년 백테스트 (results/filters_report.md)
-           "stats": {"bounce_win": 62.1, "bounce_avg": 1.06, "gapfill_20d": 62.7, "gapfill_60d": 76.5}}
+           "stats": {"bounce_win": 63.3, "bounce_avg": 1.69, "gapfill_20d": 62.7, "gapfill_60d": 76.5}}
     OUT.parent.mkdir(exist_ok=True)
     OUT.write_text(json.dumps(out, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
     print(f"스캔 {scanned}종목 (조건검색 대상 {len(rows)}) → 매도 {counts['sell']} · 매수 {counts['buy']} · 근접 {counts['near']} · 갭 {counts['gap']} ({time.time()-t0:.0f}s)")

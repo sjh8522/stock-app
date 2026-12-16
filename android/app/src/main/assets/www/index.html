@@ -467,7 +467,7 @@ function liveCheck(x) {
   const c = x.c19.concat(p.price), m13 = c.slice(-envCfg.n).reduce((a, b) => a + b, 0) / envCfg.n;
   const m20 = c.reduce((a, b) => a + b, 0) / 20, sd = Math.sqrt(c.reduce((a, b) => a + (b - m20) ** 2, 0) / 19);
   const lower = m13 * (1 - envCfg.dn / 100), bbl = m20 - 2 * sd;
-  return { lower, bbl, breach: p.price <= lower && p.price <= bbl, bounce: x.signal && p.price > x.price && p.price > p.open,
+  return { lower, bbl, breach: p.price <= lower && p.price <= bbl, bounce: x.signal && x.eb2 !== false && p.price > x.price && p.price > p.open,
     dist: (p.price / lower - 1) * 100 };
 }
 /* ---------- 매매 가능 종목 (자동 검색) ---------- */
@@ -545,7 +545,7 @@ function renderTrade() {
   $("#trade-meta").style.display = adminOn ? "" : "none";
   $("#trade-meta").innerHTML = `${esc(scan.updated)} 스캔 · ${scan.scanned.toLocaleString()}종목 중 자동 선별${scanExDown ? " · 하락추세 제외" : ""}<br>`
     + (on ? `<span style="color:var(--up)">● 장중 자동 감시 중</span> · 1분마다 실시간 가격으로 다시 확인` : "장 마감 · 다음 장중에 실시간 자동 감시")
-    + ` · 반등 매수 10년 검증 승률 ${st.bounce_win || 62.1}%`;
+    + ` · 반등 매수 10년 검증 승률 ${st.bounce_win || 63.3}%`;
   const sec = (id, t, sub, arr, max) => `<div class="sec ${secOpen[id] ? "open" : ""}" data-sec="${id}">${t}<span>${sub} ${arr.length}</span><span class="arw">▾</span></div>`
     + (!secOpen[id] ? "" : arr.length ? arr.slice(0, max).map(([x, info]) => stockRow(x, info, live[x.code])).join("") : `<div class="empty" style="padding:12px">해당 종목 없음</div>`);
   $("#trade-list").innerHTML = sec("buy", "① 매수 신호", "반등 확인", g.buy, 50) + sec("sell", "② 매도 신호", "고점 꺾임 · 매도선 과열", g.sell, 50)
@@ -721,7 +721,7 @@ let lines = Object.assign({ ma5: true, ma20: true, ma60: true, ma120: true, env:
 const MAS = [[5, "#f5a524"], [20, "#29b6f6"], [60, "#2fbf71"], [120, "#a1887f"]];   // 기본 이동평균선 (얇게)
 const SIG = { buy: "매수", sell: "매도", hold: "보류" };
 // 전 종목 10년 백테스트 결과 (Envelope 13/8% 기준, results/combos_report.md)
-const BT = { 10: [62.1, 1.06] };   // 반등 확인 매수 + 손절 -10% (results/filters_report.md)
+const BT = { 10: [63.3, 1.69] };   // 두 번째 바닥 반등 매수 + 손절 -10% (results/tune_report.md)
 function withLive(bars, price) {          // 장중이면 오늘 종가 자리에 현재가를 넣어 계산
   const c = bars.map(x => x.c);
   if (price && bars.length && bars[bars.length - 1].d === ymd(kstNow())) c[c.length - 1] = price;
@@ -738,7 +738,10 @@ function comboAnalyze(bars, price) {
   const bbLo = c.map((_, i) => sma(c, 20, i) - 2 * stdev(c, 20, i));
   // 매수 = 매수선(Envelope 하한)·볼린저 하단 동시 이탈 다음 날, 양봉 + 전일보다 상승(반등 확인)
   const eb = c.map((v, i) => v <= lo[i] && v <= bbLo[i]);
-  const entry = c.map((v, i) => i > 0 && eb[i - 1] && v > c[i - 1] && v > o[i]), exitc = c.map((v, i) => v >= m[i]);
+  // 두 번째 바닥만 매수: 반등일 기준 3~30거래일 전에도 이탈한 적이 있어야 함 (첫 이탈 반등은 거름 · 백테스트 승률 63.3%)
+  const earlier = i => { for (let j = Math.max(0, i - 30); j <= i - 3; j++) if (eb[j]) return true; return false; };
+  const bounceRaw = c.map((v, i) => i > 0 && eb[i - 1] && v > c[i - 1] && v > o[i]);
+  const entry = c.map((v, i) => bounceRaw[i] && earlier(i)), exitc = c.map((v, i) => v >= m[i]);
   const stop = envCfg.stop;
   let trades = [], open = null, pending = false, exitNow = null, i = Math.max(envCfg.n, 20);
   while (i < n) {
@@ -778,7 +781,8 @@ function comboAnalyze(bars, price) {
   } else if (open) { key = "hold"; why = `${bars[open.e].d.slice(4, 6)}/${bars[open.e].d.slice(6)} 매수 신호 후 보유 중 (${won(open.px)}원, ${((px / open.px - 1) * 100).toFixed(1)}%). 목표 = 중심선 ${won(m[L])}원${stop ? `, 손절 ${won(open.px * (1 - stop / 100))}원` : ""}`; }
   else if (peaks.length && peaks[peaks.length - 1] === L) { key = "sell"; why = "고점 매도 신호: 보라선·볼린저 상단 과열 후 오늘 음봉으로 꺾였어요. 보유 중이면 차익 실현 자리입니다."; }
   else if (px >= up[L]) { key = "sell"; why = "상한선(보라) 위 과열 구간이에요. 보유 중이면 차익 실현을 고려할 자리입니다."; }
-  else if (eb[L]) { key = "hold"; why = "매수선 아래로 이탈했어요. 다음 거래일에 반등(양봉) 확인되면 매수 신호가 나요."; }
+  else if (bounceRaw[L] && !open) { key = "hold"; why = "첫 이탈 후 반등이에요. 검증상 첫 반등은 실패가 많아, 한 번 더 이탈한 뒤(두 번째 바닥) 반등할 때 매수 신호가 나요."; }
+  else if (eb[L]) { key = "hold"; why = earlier(L + 1) ? "두 번째 이탈이에요. 다음 거래일에 반등(양봉) 확인되면 매수 신호가 나요." : "첫 이탈이에요. 반등 후 한 번 더 이탈하는 두 번째 바닥을 기다려요."; }
   else { key = "hold"; why = "매수 조건(매수선 이탈 후 반등)을 기다리는 중이에요."; }
   const wins = trades.filter(t => t.r > 0).length;
   return { key, label: SIG[key], why, u: up[L], m: m[L], d: lo[L], b: bbLo[L], px, trades, open, pending, exitNow, bbLo, peaks, ebLast: eb[L], peakNow: peaks.length > 0 && peaks[peaks.length - 1] === L,
@@ -849,7 +853,7 @@ function renderPred() {
     <div class="env-row"><span>내일 예상 변동 범위<div class="sub" style="font-size:12px">현재가 ± ATR(14)</div></span><b style="text-align:right;font-variant-numeric:tabular-nums">${won(px - atr)} ~ ${won(px + atr)}원<div class="sub" style="font-size:12px;font-weight:400">±${(atr / px * 100).toFixed(1)}%</div></b></div>
     <div class="bands" style="grid-template-columns:repeat(5,minmax(0,1fr));margin-top:10px">${Object.entries(pv).map(([k, v]) => `<div>${k === "P" ? "피벗" : k}<b style="font-size:13px;color:${k[0] === "S" ? "var(--up)" : k[0] === "R" ? "var(--down)" : "var(--text)"}">${won(v)}</b></div>`).join("")}</div>
     <div class="sub" style="font-size:12px">S1·S2 = 내일 지지(매수 참고), R1·R2 = 내일 저항(매도 참고)</div>
-    ${bt ? `<div class="sub" style="margin-top:8px">전 종목 10년 검증 (선매수→선매도①): 승률 <b style="color:var(--text)">${bt[0]}%</b>, 거래당 평균 +${bt[1]}%, 평균 보유 ${bt[2]}일 · 반등 확인 매수(62.1%, +1.06%)보다 기회는 2배, 거래당 수익은 작아요</div>` : ""}
+    ${bt ? `<div class="sub" style="margin-top:8px">전 종목 10년 검증 (선매수→선매도①): 승률 <b style="color:var(--text)">${bt[0]}%</b>, 거래당 평균 +${bt[1]}%, 평균 보유 ${bt[2]}일 · 반등 확인 매수(63.3%, +1.69%)보다 기회는 2배, 거래당 수익은 작아요</div>` : ""}
     <div class="sub" style="margin-top:6px;font-size:12px">예상 가격은 "이 가격에 오면 신호가 나는 자리"를 계산한 값이에요. 실제로 그 가격까지 움직인다는 보장은 아닙니다.</div>`;
 }
 function renderLegend() {
