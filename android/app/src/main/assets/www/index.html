@@ -113,6 +113,14 @@
   .tag { display:inline-block; font-size:11px; padding:1px 6px; border-radius:5px; background:#2d1518; color:#ff9aa3; margin-left:4px; }
   .ranges.sub2 button { height:30px; font-size:13px; background:none; border:1px solid var(--line); }
   .ranges.sub2 button.on { background:#2a2f3a; }
+  .hl { background:#232731; border-radius:12px; padding:12px 14px; margin:10px 0 0; }
+  .hl + .hl { margin-bottom:10px; }
+  .hl-row { display:flex; justify-content:space-between; align-items:baseline; gap:10px; }
+  .hl-row span { font-size:15px; font-weight:700; }
+  .hl-row b { font-size:22px; font-weight:800; font-variant-numeric:tabular-nums; white-space:nowrap; }
+  .hl-row em { font-style:normal; }
+  .hl-note { font-size:13px; color:var(--sub); margin-top:4px; }
+  #d-trend .check:first-of-type { margin-top:8px; }
   .spin { text-align:center; color:var(--sub); padding:30px; font-size:14px; }
 </style>
 </head>
@@ -543,9 +551,16 @@ function renderTrend() {
   ];
   const n = checks.filter(x => x[1]).length;
   const verdict = n === 6 ? ["추세 조건 모두 충족", "up"] : n >= 4 ? ["일부 충족 · 관찰", "flat"] : ["추세 약함", "down"];
-  $("#d-trend").innerHTML = `<h3>추세 템플릿 체크</h3>
-    <div class="score ${verdict[1]}">${n}/6 · ${verdict[0]}</div>
-    <div class="sub" style="margin-bottom:8px">손절 참고가 (현재가 − ATR×2): <b style="color:var(--text)">${won(px - 2 * atr)}원</b></div>
+  const gH = comboAnalyze(cur.bars, cur.live && cur.live.price), h = gH && gH.hist;
+  $("#d-trend").innerHTML = `<div class="score ${verdict[1]}">${n}/6 · ${verdict[0]}</div>
+    <div class="hl">
+      <div class="hl-row"><span>손절 참고가</span><b>${won(px - 2 * atr)}원</b></div>
+      <div class="hl-note">현재가 − ATR×2 · 현재가 대비 ${(((px - 2 * atr) / px - 1) * 100).toFixed(1)}%</div>
+    </div>
+    <div class="hl">
+      <div class="hl-row"><span>이 종목 매매 신호 성적</span><b>${h ? `승률 <em style="color:${h.win >= 50 ? "var(--up)" : "var(--down)"}">${h.win.toFixed(0)}%</em>` : "기록 없음"}</b></div>
+      <div class="hl-note">최근 ${(cur.bars.length / 250).toFixed(1)}년 · ${h ? `신호 ${h.n}회 · 거래당 평균 <b style="color:${h.avg >= 0 ? "var(--up)" : "var(--down)"}">${h.avg >= 0 ? "+" : ""}${h.avg.toFixed(1)}%</b>` : "완료된 매수·매도 신호가 아직 없어요"}</div>
+    </div>
     ${checks.map(([k, ok, d]) => `<div class="check"><div>${k}<div class="sub">${d}</div></div><div class="v" style="color:${ok ? "var(--ok)" : "var(--sub)"}">${ok ? "✓ 충족" : "✗ 미충족"}</div></div>`).join("")}
     <div class="sub" style="margin-top:10px">투자 판단의 참고용이며 수익을 보장하지 않습니다.</div>`;
 }
@@ -693,7 +708,7 @@ function renderEnv() {
       <div class="bands" style="grid-template-columns:1fr 1fr"><div>볼린저 하단<b>${won(g.b)}</b></div><div>현재가<b>${won(g.px)}</b></div></div>
       <div style="margin:6px 0 10px"><span class="sig sigbig ${g.key}" style="margin:0 0 6px">${g.label}</span><div class="sub">${esc(g.why)}</div></div>
       ${gapHtml()}
-      <div class="sub" style="margin-bottom:10px">이 종목 최근 ${(cur.bars.length / 250).toFixed(1)}년: ${h ? `신호 ${h.n}회 · 승률 <b style="color:var(--text)">${h.win.toFixed(0)}%</b> · 평균 ${h.avg >= 0 ? "+" : ""}${h.avg.toFixed(1)}%` : "완료된 신호 없음"}</div>`;
+`;
     $("#d-sig").innerHTML = `<span class="sig sigbig ${g.key}">${g.label}</span>`;
   }
   const bt = BT[envCfg.stop], std = envCfg.n === 13 && envCfg.up === 8 && envCfg.dn === 8;
