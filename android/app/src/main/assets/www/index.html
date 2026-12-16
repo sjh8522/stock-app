@@ -373,7 +373,7 @@ function show(v) {
 }
 function go(v) { stack.push(v); show(v); }
 window.onBack = () => {
-  if (stack.length > 1) { stack.pop(); show(stack[stack.length - 1]); if (stack[stack.length - 1] === "home") { renderFavs(); if (scan) renderTrade(); } return true; }
+  if (stack.length > 1) { stack.pop(); show(stack[stack.length - 1]); if (stack[stack.length - 1] === "home") { renderFavs(); if (scan) { renderTrade(); verifyTick(); } } return true; }
   return false;
 };
 document.addEventListener("click", e => {
@@ -448,7 +448,8 @@ function stockRow(x, info, p) {
 // 이 종목 매매 신호 승률 (종목 화면과 같은 한국투자증권 일봉 약 1.2~1.6년으로 계산)
 function winBadge(code) {
   const v = typeof verified !== "undefined" && verified[code];
-  if (!v || !v.g) return "";
+  if (!v) return cfg && cfg.appkey ? `<div class="wr">승률 <b style="color:var(--sub)">확인 중…</b></div>` : "";
+  if (!v.g) return `<div class="wr">승률 <b style="color:var(--sub)">-</b></div>`;
   const h = v.g.hist;
   if (!h) return `<div class="wr">승률 <b style="color:var(--sub)">기록없음</b></div>`;
   return `<div class="wr">승률 <b style="color:${h.win >= 50 ? "var(--up)" : "var(--down)"}">${h.win.toFixed(0)}%</b><span>${h.n}회·평균 ${h.avg >= 0 ? "+" : ""}${h.avg.toFixed(1)}%</span></div>`;
@@ -506,15 +507,19 @@ function tradeGroups() {
   g.sell.sort((a, b) => a[3] - b[3]);          // 고점매도 먼저
   return g;
 }
-let verifyBusy = false;
+let verifyBusy = false, verifyGen = 0;
 async function verifyTick() {               // 목록 종목을 한국투자증권 일봉으로 재확인 (30분마다 갱신)
   if (!scan || verifyBusy || !(cfg && cfg.appkey) || stack[stack.length - 1] !== "home" || homeTab !== "trade") return;
-  verifyBusy = true;
+  verifyBusy = true; const my = ++verifyGen;     // 새로 시작하면 이전 반복은 스스로 멈춤
   const g = tradeGroups();
-  const todo = [...g.buy, ...g.wait, ...g.sell.slice(0, 50), ...g.near.slice(0, 40)].map(r => r[0])
+  const lists = { buy: g.buy, sell: g.sell.slice(0, 50), wait: g.wait, near: g.near.slice(0, 40) };
+  const order = Object.keys(lists).sort((a, b) => (secOpen[b] ? 1 : 0) - (secOpen[a] ? 1 : 0));   // 펼친 구간 먼저
+  const todo = order.flatMap(k => lists[k]).map(r => r[0])
     .filter(x => !verified[x.code] || Date.now() - verified[x.code].t > 30 * 60e3);
   let n = 0;
   for (const x of todo) {
+    if (my !== verifyGen) return;
+    if (verified[x.code] && Date.now() - verified[x.code].t < 30 * 60e3) continue;
     if (stack[stack.length - 1] !== "home" || homeTab !== "trade") break;
     try {
       const bars = (await getDaily(x.code, 300)).bars, p = live[x.code];
@@ -522,12 +527,13 @@ async function verifyTick() {               // 목록 종목을 한국투자증�
     } catch (e) { if (e.message === "NEED_KEY") break; verified[x.code] = { t: Date.now(), g: null }; }
     if (++n % 5 === 0) renderTrade();
   }
-  verifyBusy = false; renderTrade();
+  if (my === verifyGen) verifyBusy = false; renderTrade();
 }
 const secOpen = {};      // 눌러서 펼친 구간 (처음엔 모두 접힘)
 document.addEventListener("click", e => {
   const h = e.target.closest("[data-sec]"); if (!h) return;
   secOpen[h.dataset.sec] = !secOpen[h.dataset.sec]; renderTrade();
+  if (secOpen[h.dataset.sec]) { verifyBusy = false; verifyTick(); }     // 펼친 구간부터 다시 확인
 });
 function renderTrade() {
   if (!scan) return;
