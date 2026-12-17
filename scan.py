@@ -157,6 +157,10 @@ def main():
             got = list(ex.map(bt.download, [(k, v[1]) for k, v in mk.items()]))
         data = [(c, n, mk[c][0], d) for c, n, d in got]
     rows, scanned = [], 0
+    last_dates = [str(d.index[-1].date()) for _, _, _, d in data if d is not None and len(d)]
+    data_date = max(set(last_dates), key=last_dates.count) if last_dates else ""   # 대부분 종목의 마지막 봉 날짜
+    now = datetime.now(KST)
+    intraday = data_date == now.strftime("%Y-%m-%d") and now.strftime("%H%M") < "1535"
     for code, name, market, d in data:
         try:
             r = scan_one(code, name, market, d)
@@ -166,7 +170,7 @@ def main():
         except Exception as e:  # 한 종목 오류로 전체가 멈추지 않게
             print("skip", code, e)
     counts = {k: sum(k in r["lists"] for r in rows) for k in ("buy", "near", "gap", "sell")}
-    out = {"updated": datetime.now(KST).strftime("%Y-%m-%d %H:%M"), "scanned": scanned, "demo": demo,
+    out = {"updated": datetime.now(KST).strftime("%Y-%m-%d %H:%M"), "dataDate": data_date, "intraday": intraday, "scanned": scanned, "demo": demo,
            "trendFilter": TREND_FILTER, "counts": counts, "stocks": rows,
            # 전 종목 10년 백테스트 (results/filters_report.md)
            "stats": {"bounce_win": 63.3, "bounce_avg": 1.69, "gapfill_20d": 62.7, "gapfill_60d": 76.5}}
