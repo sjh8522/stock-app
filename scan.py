@@ -66,7 +66,19 @@ def open_gaps(h, l, c):
     return above, below
 
 
-def scan_one(code, name, market, d):
+def live_base(c, eb, dates, today):
+    k = len(c) - 1
+    if today and str(dates[k].date()) == today:
+        k -= 1                                  # 장중 스캔: 오늘(미완성) 봉 제외
+    if k < 30:
+        return None
+    return {"c19": [round(x) for x in c[k - 18:k + 1]],   # 오늘 직전 19일 종가
+            "pc": round(c[k]),                            # 전일 종가
+            "peb": bool(eb[k]),                           # 전일 매수선·볼린저 하단 이탈
+            "eb2": bool(eb[max(0, k - 29):k - 1].any())}  # 오늘 반등 시 '두 번째 바닥' 조건 (3~30일 전 이탈)
+
+
+def scan_one(code, name, market, d, today=None):
     if d is None or len(d) < 260:
         return None
     o, h, l, c, v = (d[k].to_numpy(float) for k in ("Open", "High", "Low", "Close", "Volume"))
@@ -137,6 +149,8 @@ def scan_one(code, name, market, d):
         "preUp": round((1 + ENV_UP) * c[-12:].sum() / (13 - (1 + ENV_UP))),
         # 장중 자동 감시용: 최근 19일 종가 (오늘 현재가를 더해 Envelope·볼린저를 다시 계산)
         "c19": [round(x) for x in c[-19:]] if lists else None,
+        # 실시간 조건검색용 기준값: '오늘 장' 직전까지의 데이터 (장중 스캔이면 오늘 봉을 뺌)
+        "base": live_base(c, eb, dates, today),
     }
 
 
@@ -163,7 +177,7 @@ def main():
     intraday = data_date == now.strftime("%Y-%m-%d") and now.strftime("%H%M") < "1535"
     for code, name, market, d in data:
         try:
-            r = scan_one(code, name, market, d)
+            r = scan_one(code, name, market, d, data_date if intraday else None)
             scanned += d is not None
             if r:
                 rows.append(r)

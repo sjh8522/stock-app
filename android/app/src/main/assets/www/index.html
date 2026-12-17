@@ -460,15 +460,20 @@ function winBadge(code) {
 }
 // 스캔 '실행 시각'이 아니라 스캔에 쓴 '데이터 날짜'로 판단 (새벽에 돌린 스캔도 어제 종가 기준)
 const scanDay = () => !scan ? "" : (scan.dataDate || scan.updated || "").slice(0, 10).replace(/-/g, "");
-const liveDay = () => marketOpen() && scanDay() < ymd(kstNow());   // 스캔은 어제 종가 기준, 오늘 장중
+const liveDay = () => marketOpen() && !!scan && (scanDay() < ymd(kstNow()) || !!scan.intraday);   // 장중이면 실시간 계산
 
 // 오늘 현재가로 Envelope 하한·볼린저 하단을 다시 계산
+// 오늘 현재가로 매수선(Envelope 하한)·볼린저 하단·매도선을 다시 계산 (기준: 오늘 장 직전까지 19일 종가)
 function liveCheck(x) {
-  const p = live[x.code]; if (!p || !x.c19 || x.c19.length < 19) return null;
-  const c = x.c19.concat(p.price), m13 = c.slice(-envCfg.n).reduce((a, b) => a + b, 0) / envCfg.n;
+  const p = live[x.code];
+  const B = x.base || (x.c19 && !scan.intraday ? { c19: x.c19, pc: x.price, peb: x.signal, eb2: x.eb2 } : null);
+  if (!p || !B || !B.c19 || B.c19.length < 19) return null;
+  const c = B.c19.concat(p.price), m13 = c.slice(-envCfg.n).reduce((a, b) => a + b, 0) / envCfg.n;
   const m20 = c.reduce((a, b) => a + b, 0) / 20, sd = Math.sqrt(c.reduce((a, b) => a + (b - m20) ** 2, 0) / 19);
-  const lower = m13 * (1 - envCfg.dn / 100), bbl = m20 - 2 * sd;
-  return { lower, bbl, breach: p.price <= lower && p.price <= bbl, bounce: x.signal && x.eb2 !== false && p.price > x.price && p.price > p.open,
+  const lower = m13 * (1 - envCfg.dn / 100), upper = m13 * (1 + envCfg.up / 100), bbl = m20 - 2 * sd;
+  const breach = p.price <= lower && p.price <= bbl;
+  return { lower, upper, mid: m13, bbl, breach, over: p.price >= upper,
+    bounce: !!B.peb && B.eb2 !== false && p.price > B.pc && p.price > p.open,       // 두 번째 바닥 반등 (장중)
     dist: (p.price / lower - 1) * 100 };
 }
 /* ---------- 매매 가능 종목 (자동 검색) ---------- */
@@ -478,11 +483,13 @@ const pp = (buy, sell, stop, buyLabel = "선매수", sellLabel = "선매도") =>
 const verified = {};          // code → { t, g: comboAnalyze 결과, price }
 function classify(x) {
   const v = verified[x.code], p = live[x.code];
+  if (v && v.bars && p && p.price !== v.px) { v.g = comboAnalyze(v.bars, p.price); v.px = p.price; }   // 실시간 가격으로 즉시 재계산
   if (v && v.g) {
     const g = v.g, key = g.pending ? "buy" : (g.key === "sell" && (g.peakNow || g.exitNow || g.px >= g.u)) ? "sell" : g.ebLast ? "wait" : "near";
     return { key, g, src: "kis" };
   }
-  if (x.lists.includes("sell") || (p && p.price >= (x.preUp || x.upper))) return { key: "sell" };
+  const lc0 = liveDay() ? liveCheck(x) : null;
+  if (x.lists.includes("sell") || (p && p.price >= (x.preUp || x.upper)) || (lc0 && lc0.over)) return { key: "sell" };
   if (x.lists.includes("buy")) return { key: "buy" };
   const lc = liveDay() ? liveCheck(x) : null;
   if (lc && lc.bounce) return { key: "buy", live: true };
@@ -490,8 +497,14 @@ function classify(x) {
   return { key: "near", lc };
 }
 function tradeGroups() {
-  const pool = scan.stocks.filter(x => !(scanExDown && x.down) && (x.lists.includes("buy") || x.lists.includes("near") || x.lists.includes("sell")));
-  const g = { buy: [], sell: [], wait: [], near: [] }, on = liveDay();
+  const on = liveDay();
+  const pool = scan.stocks.filter(x => {
+    if (scanExDown && x.down) return false;
+    if (x.lists.includes("buy") || x.lists.includes("near") || x.lists.includes("sell")) return true;
+    const L = on ? liveCheck(x) : null;                       // 장중 실시간: 스캔엔 없었지만 지금 조건이 된 종목도 포함
+    return !!(L && (L.bounce || L.breach || L.over || (L.dist >= 0 && L.dist <= 3)));
+  });
+  const g = { buy: [], sell: [], wait: [], near: [] };
   for (const x of pool) {
     const c = classify(x), A = c.g, p = live[x.code], price = A ? A.px : p ? p.price : x.price;
     const preBuy = x.preBuy || x.lower, preMid = x.preMid || x.mid, preUp = x.preUp || x.upper;
@@ -529,7 +542,7 @@ async function verifyTick() {               // 목록 종목을 한국투자증�
     if (stack[stack.length - 1] !== "home" || homeTab !== "trade") break;
     try {
       const bars = (await getDaily(x.code, 300)).bars, p = live[x.code];
-      verified[x.code] = { t: Date.now(), g: comboAnalyze(bars, p && p.price) };
+      verified[x.code] = { t: Date.now(), bars, g: comboAnalyze(bars, p && p.price), px: p && p.price };
     } catch (e) { if (e.message === "NEED_KEY") break; verified[x.code] = { t: Date.now(), g: null }; }
     if (++n % 5 === 0) renderTrade();
   }
@@ -566,6 +579,42 @@ async function monitorTick() {               // 장중 1분마다 후보 종목 
   }
   monitorBusy = false; renderTrade();
 }
+/* ---------- 실시간 시세 일괄 조회 (관심종목 멀티시세 API, 1회 30종목) ---------- */
+let sweepBusy = false, sweepAt = 0, sweepN = 0, multiOk = null, multiErr = "";
+async function multiQuote(codes) {
+  const params = {};
+  codes.forEach((c, k) => { params["FID_COND_MRKT_DIV_CODE_" + (k + 1)] = "J"; params["FID_INPUT_ISCD_" + (k + 1)] = c; });
+  const j = await kisGet(QP + "intstock-multprice", "FHKST11300006", params);
+  const out = Array.isArray(j.output) ? j.output : j.output ? [j.output] : [];
+  return out.filter(o => o && o.inter_shrn_iscd && +o.inter2_prpr > 0).map(o => ({
+    code: o.inter_shrn_iscd, price: +o.inter2_prpr, chg: signed(o.inter2_prdy_vrss, o.prdy_vrss_sign),
+    rate: signed(o.prdy_ctrt, o.prdy_vrss_sign), open: +o.inter2_oprc, high: +o.inter2_hgpr, low: +o.inter2_lwpr, vol: +o.acml_vol }));
+}
+async function liveSweep(force) {               // 장중 15초마다 1,024종목 실시간 시세 갱신
+  if (!scan || sweepBusy || !(cfg && cfg.appkey) || multiOk === false) return;
+  if (!marketOpen() && !force) return;
+  if (!force && Date.now() - sweepAt < 15e3) return;
+  sweepBusy = true;
+  const codes = scan.stocks.map(x => x.code);
+  let n = 0;
+  try {
+    for (let k = 0; k < codes.length; k += 30) {
+      if (stack[stack.length - 1] !== "home" || (homeTab !== "cond" && homeTab !== "trade")) break;
+      const rows = await multiQuote(codes.slice(k, k + 30));
+      const t = Date.now();
+      rows.forEach(r => { live[r.code] = Object.assign(r, { t }); n++; });
+      multiOk = true;
+      if ((k / 30) % 8 === 7) { homeTab === "cond" ? renderCond() : renderTrade(); }
+    }
+    sweepAt = Date.now(); sweepN = n;
+  } catch (e) {
+    if (multiOk !== true) { multiOk = false; multiErr = e.message; }    // 이 계좌에서 멀티시세가 안 되면 종목별 조회로 대체
+  }
+  sweepBusy = false;
+  homeTab === "cond" ? renderCond() : renderTrade();
+}
+const liveFresh = () => marketOpen() && sweepAt && Date.now() - sweepAt < 90e3;
+
 /* ---------- 조건 검색 ---------- */
 const COND = {
   sig: [["all", "전체"], ["buy", "반등 매수"], ["sell", "매도 신호"], ["signal", "매수선 이탈"], ["near", "매수선 근접"], ["gap", "갭 메움"]],
@@ -578,17 +627,39 @@ function renderCond() {
   for (const k of Object.keys(COND)) $("#cond-" + k).innerHTML = COND[k].map(([v, t]) => `<button data-cond="${k}:${v}" class="${cond[k] === v ? "on" : ""}">${t}</button>`).join("");
   $("#scan-down").classList.toggle("on", scanExDown);
   const q = ($("#cq").value || "").trim().toLowerCase();
-  let list = scan.stocks.filter(x => !(scanExDown && x.down)
-    && (cond.sig === "all" || (cond.sig === "signal" ? x.signal : x.lists.includes(cond.sig)))
+  const LV = liveFresh();                       // 장중 실시간 모드
+  const lv = x => LV ? liveCheck(x) : null, px = x => LV && live[x.code] ? live[x.code].price : x.price;
+  const sigOk = x => {
+    if (cond.sig === "all") return true;
+    const L = lv(x);
+    if (L) {
+      if (cond.sig === "buy") return L.bounce;
+      if (cond.sig === "signal") return L.breach;
+      if (cond.sig === "near") return L.breach || (L.dist >= 0 && L.dist <= 3);
+      if (cond.sig === "sell") return L.over || x.peak;
+      if (cond.sig === "gap") return x.gapUp && x.gapUp.bottom > px(x);
+    }
+    return cond.sig === "signal" ? x.signal : x.lists.includes(cond.sig);
+  };
+  let list = scan.stocks.filter(x => !(scanExDown && x.down) && sigOk(x)
     && (cond.mkt === "all" || x.market === cond.mkt)
-    && (cond.px === "all" || (cond.px === "lt1" ? x.price < 1e4 : cond.px === "1to10" ? x.price >= 1e4 && x.price < 1e5 : x.price >= 1e5))
+    && (cond.px === "all" || (cond.px === "lt1" ? px(x) < 1e4 : cond.px === "1to10" ? px(x) >= 1e4 && px(x) < 1e5 : px(x) >= 1e5))
     && (!q || x.name.toLowerCase().includes(q) || x.code.startsWith(q)));
-  const by = { near: (a, b) => a.distLower - b.distLower, gap: (a, b) => (a.gapUp ? a.gapUp.dist : 999) - (b.gapUp ? b.gapUp.dist : 999),
-    chg: (a, b) => b.change - a.change, name: (a, b) => a.name.localeCompare(b.name, "ko") }[cond.sort];
+  const dl = x => { const L = lv(x); return L ? L.dist : x.distLower; };
+  const gd = x => x.gapUp ? (x.gapUp.bottom / px(x) - 1) * 100 : 999;
+  const rt = x => LV && live[x.code] ? live[x.code].rate : x.change;
+  const by = { near: (a, b) => dl(a) - dl(b), gap: (a, b) => gd(a) - gd(b), chg: (a, b) => rt(b) - rt(a), name: (a, b) => a.name.localeCompare(b.name, "ko") }[cond.sort];
   list.sort(by);
-  $("#scan-meta").innerHTML = `${esc(scan.updated)} 장 마감 기준 · 조건에 맞는 종목 <b style="color:var(--text)">${list.length.toLocaleString()}</b>개 (거래대금 5억 이상 ${scan.stocks.length.toLocaleString()}종목 중)`;
-  $("#scan-list").innerHTML = list.length ? list.slice(0, 150).map(x => stockRow(x,
-    `매수선까지 ${x.distLower}%` + (x.gapUp ? ` · 위쪽 갭 +${x.gapUp.dist}%` : "") + ` · 목표(중심) ${won(x.mid)}원`)).join("")
+  const tm = new Date(sweepAt + 9 * 3600e3).toISOString().slice(11, 19);
+  $("#scan-meta").innerHTML = (LV ? `<span style="color:var(--up)">● 실시간 조건검색</span> · ${tm} 갱신 · ${sweepN.toLocaleString()}종목 시세 반영 · 15초마다 자동 갱신<br>`
+      : marketOpen() && multiOk === false ? `실시간 일괄 조회를 쓸 수 없는 계좌예요 (${esc(multiErr.slice(0, 40))}). 스캔 기준으로 보여 드려요.<br>`
+      : marketOpen() && cfg && cfg.appkey ? `실시간 시세 불러오는 중…<br>` : `장 마감 · ${esc(scan.updated)} 스캔 기준 (장중엔 실시간으로 바뀌어요)<br>`)
+    + `조건에 맞는 종목 <b style="color:var(--text)">${list.length.toLocaleString()}</b>개 (거래대금 5억 이상 ${scan.stocks.length.toLocaleString()}종목 중)`;
+  $("#scan-list").innerHTML = list.length ? list.slice(0, 150).map(x => {
+    const L = lv(x), p = LV ? live[x.code] : null;
+    const head = L ? (L.bounce ? `<b style="color:var(--up)">장중 두 번째 바닥 반등</b> · ` : L.breach ? `<b>매수선 이탈 중</b> · ` : L.over ? `<b style="color:#7fb0ff">매도선 위</b> · ` : "") : "";
+    return stockRow(x, head + `매수선까지 ${dl(x).toFixed(1)}%` + (x.gapUp && gd(x) < 900 ? ` · 위쪽 갭 +${gd(x).toFixed(1)}%` : "") + ` · 목표(중심) ${won(L ? L.mid : x.mid)}원`, p);
+  }).join("")
     + (list.length > 150 ? `<div class="empty" style="padding:12px">상위 150개만 표시 · 이름 검색으로 좁혀 보세요</div>` : "")
     : `<div class="empty">조건에 맞는 종목이 없어요.</div>`;
 }
@@ -596,7 +667,7 @@ $("#cq").addEventListener("input", renderCond);
 function setHome(t) {
   homeTab = t; document.querySelectorAll("#hseg button").forEach(b => b.classList.toggle("on", b.dataset.home === t));
   ["trade", "cond", "fav"].forEach(k => $("#home-" + k).style.display = k === t ? "" : "none");
-  if (t !== "fav") loadScan().then(() => t === "trade" && verifyTick()); else renderFavs();
+  if (t !== "fav") loadScan().then(() => { liveSweep(); if (t === "trade") verifyTick(); }); else renderFavs();
 }
 document.addEventListener("click", e => {
   const h = e.target.closest("[data-home]"); if (h) { setHome(h.dataset.home); return; }
@@ -1230,7 +1301,8 @@ function restartPolling() {
     const now = stack[stack.length - 1];
     try {
       if (now === "home" && homeTab === "fav" && cfg && cfg.appkey) await refreshFavs();
-      if (now === "home" && homeTab === "trade") { await monitorTick(); await verifyTick(); }
+      if (now === "home" && (homeTab === "trade" || homeTab === "cond")) await liveSweep();
+      if (now === "home" && homeTab === "trade") { if (multiOk === false) await monitorTick(); await verifyTick(); }
       if (now === "detail" && cur && cur.live) {
         const p = await getPrice(cur.code); cur.live = p; renderLive(); mergeLive();
         if (tf === "m" && cur.min) { const nw = await getMinutes(cur.code, 1); const map = {}; cur.min.concat(nw).forEach(r => map[r.d + r.t] = r); cur.min = Object.values(map).sort((a, b) => (a.d + a.t) < (b.d + b.t) ? -1 : 1); }
