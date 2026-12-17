@@ -26,7 +26,7 @@ import backtest as bt  # noqa: E402
 
 KST = timezone(timedelta(hours=9))
 OUT = ROOT / "docs" / "scan.json"
-ENV_N, ENV_PCT, STOP = 13, 0.08, 0.10
+ENV_N, ENV_DN, ENV_UP, STOP = 13, 0.07, 0.08, 0.10   # 매수선 -7% (검증: 승률 63.2%, 신호 +22%), 매도선 +8%
 NEAR_PCT = 0.03          # 하한선 위 3% 이내 = 근접
 GAP_MIN, GAP_LOOK, GAP_RANGE = 0.02, 120, 0.15
 # 하락추세 = 52주 최저가 대비 15% 이내 (신저가권). 백테스트에서 승률을 가장 덜 깎은 기준
@@ -75,7 +75,7 @@ def scan_one(code, name, market, d):
         return None
     m13 = sma(c, ENV_N); ma20 = sma(c, 20)
     sd20 = pd.Series(c).rolling(20).std().to_numpy()
-    lower, upper, bbl = m13 * (1 - ENV_PCT), m13 * (1 + ENV_PCT), ma20 - 2 * sd20
+    lower, upper, bbl = m13 * (1 - ENV_DN), m13 * (1 + ENV_UP), ma20 - 2 * sd20
     eb = (c <= lower) & (c <= bbl)
     # 고점 매도 신호 (앱과 같은 규칙): 최근 5일 안에 고가≥매도선(보라) 또는 종가≥볼린저 상단 → 오늘 음봉 + 전일 대비 하락
     bbu = ma20 + 2 * sd20
@@ -132,9 +132,9 @@ def scan_one(code, name, market, d):
         "gapUp": gap_up, "gapDown": gap_dn,
         "open": round(o[i]),
         # 내일 선매수·선매도 지정가 (오늘 종가까지로 계산, backtest/limit.py 와 같은 수식)
-        "preBuy": round(min(0.92 * c[-12:].sum() / (13 - 0.92), bbl[i])),
+        "preBuy": round(min((1 - ENV_DN) * c[-12:].sum() / (13 - (1 - ENV_DN)), bbl[i])),
         "preMid": round(c[-12:].sum() / 12),
-        "preUp": round(1.08 * c[-12:].sum() / (13 - 1.08)),
+        "preUp": round((1 + ENV_UP) * c[-12:].sum() / (13 - (1 + ENV_UP))),
         # 장중 자동 감시용: 최근 19일 종가 (오늘 현재가를 더해 Envelope·볼린저를 다시 계산)
         "c19": [round(x) for x in c[-19:]] if lists else None,
     }
@@ -173,7 +173,7 @@ def main():
     out = {"updated": datetime.now(KST).strftime("%Y-%m-%d %H:%M"), "dataDate": data_date, "intraday": intraday, "scanned": scanned, "demo": demo,
            "trendFilter": TREND_FILTER, "counts": counts, "stocks": rows,
            # 전 종목 10년 백테스트 (results/filters_report.md)
-           "stats": {"bounce_win": 63.3, "bounce_avg": 1.69, "gapfill_20d": 62.7, "gapfill_60d": 76.5}}
+           "stats": {"bounce_win": 63.2, "bounce_avg": 1.43, "gapfill_20d": 62.7, "gapfill_60d": 76.5}}
     OUT.parent.mkdir(exist_ok=True)
     OUT.write_text(json.dumps(out, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
     print(f"스캔 {scanned}종목 (조건검색 대상 {len(rows)}) → 매도 {counts['sell']} · 매수 {counts['buy']} · 근접 {counts['near']} · 갭 {counts['gap']} ({time.time()-t0:.0f}s)")

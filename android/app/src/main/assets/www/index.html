@@ -547,7 +547,7 @@ function renderTrade() {
   $("#trade-meta").style.display = adminOn ? "" : "none";
   $("#trade-meta").innerHTML = `${esc(scan.updated)} 스캔 · ${scan.scanned.toLocaleString()}종목 중 자동 선별${scanExDown ? " · 하락추세 제외" : ""}<br>`
     + (on ? `<span style="color:var(--up)">● 장중 자동 감시 중</span> · 1분마다 실시간 가격으로 다시 확인` : "장 마감 · 다음 장중에 실시간 자동 감시")
-    + ` · 반등 매수 10년 검증 승률 ${st.bounce_win || 63.3}%`;
+    + ` · 반등 매수 10년 검증 승률 ${st.bounce_win || 63.2}%`;
   const sec = (id, t, sub, arr, max) => `<div class="sec ${secOpen[id] ? "open" : ""}" data-sec="${id}">${t}<span>${sub} ${arr.length}</span><span class="arw">▾</span></div>`
     + (!secOpen[id] ? "" : arr.length ? arr.slice(0, max).map(([x, info]) => stockRow(x, info, live[x.code])).join("") : `<div class="empty" style="padding:12px">해당 종목 없음</div>`);
   const buySub = scan.intraday ? `장중 ${esc(scan.updated.slice(11, 16))} 스캔 · 두 번째 바닥 반등` : "두 번째 바닥 반등";
@@ -705,7 +705,7 @@ function renderTrend() {
 }
 /* ---------- Envelope (기간·상승률·하락률 조정 가능) ---------- */
 const ENV_COL = { up: "#ca68d2", mid: "#e1003a", dn: "#6a9fd0" };
-let envCfg = Object.assign({ n: 13, up: 8, dn: 8, stop: 10 }, store.get("env_cfg_v2", {}));
+let envCfg = Object.assign({ n: 13, up: 8, dn: 7, stop: 10 }, store.get("env_cfg_v3", {}));   // 매수선 -7%, 매도선 +8%
 // 제작자 설정 잠금 (PIN의 SHA-256 값만 저장 · 앱 재시작 시 다시 잠김)
 const ADMIN_HASH = "0edc6ac704ea638866a0d78a878ce9cc3b9f9c5821a0ae3811c9b73c22654722";
 let adminOn = false, pinOpen = false, pinMsg = "";
@@ -724,7 +724,7 @@ let lines = Object.assign({ ma5: true, ma20: true, ma60: true, ma120: true, env:
 const MAS = [[5, "#f5a524"], [20, "#29b6f6"], [60, "#2fbf71"], [120, "#a1887f"]];   // 기본 이동평균선 (얇게)
 const SIG = { buy: "매수", sell: "매도", hold: "보류" };
 // 전 종목 10년 백테스트 결과 (Envelope 13/8% 기준, results/combos_report.md)
-const BT = { 10: [63.3, 1.69] };   // 두 번째 바닥 반등 매수 + 손절 -10% (results/tune_report.md)
+const BT = { 10: [63.2, 1.43] };   // 매수선 -7% · 두 번째 바닥 반등 매수 + 손절 -10% (results/loosen_report.md)
 function withLive(bars, price) {          // 장중이면 오늘 종가 자리에 현재가를 넣어 계산
   const c = bars.map(x => x.c);
   if (price && bars.length && bars[bars.length - 1].d === ymd(kstNow())) c[c.length - 1] = price;
@@ -856,7 +856,7 @@ function renderPred() {
     <div class="env-row"><span>내일 예상 변동 범위<div class="sub" style="font-size:12px">현재가 ± ATR(14)</div></span><b style="text-align:right;font-variant-numeric:tabular-nums">${won(px - atr)} ~ ${won(px + atr)}원<div class="sub" style="font-size:12px;font-weight:400">±${(atr / px * 100).toFixed(1)}%</div></b></div>
     <div class="bands" style="grid-template-columns:repeat(5,minmax(0,1fr));margin-top:10px">${Object.entries(pv).map(([k, v]) => `<div>${k === "P" ? "피벗" : k}<b style="font-size:13px;color:${k[0] === "S" ? "var(--up)" : k[0] === "R" ? "var(--down)" : "var(--text)"}">${won(v)}</b></div>`).join("")}</div>
     <div class="sub" style="font-size:12px">S1·S2 = 내일 지지(매수 참고), R1·R2 = 내일 저항(매도 참고)</div>
-    ${bt ? `<div class="sub" style="margin-top:8px">전 종목 10년 검증 (선매수→선매도①): 승률 <b style="color:var(--text)">${bt[0]}%</b>, 거래당 평균 +${bt[1]}%, 평균 보유 ${bt[2]}일 · 반등 확인 매수(63.3%, +1.69%)보다 기회는 2배, 거래당 수익은 작아요</div>` : ""}
+    ${bt ? `<div class="sub" style="margin-top:8px">전 종목 10년 검증 (선매수→선매도①, 매수선 −8% 기준): 승률 <b style="color:var(--text)">${bt[0]}%</b>, 거래당 평균 +${bt[1]}%, 평균 보유 ${bt[2]}일 · 반등 확인 매수(63.2%, +1.43%)보다 기회는 2배, 거래당 수익은 작아요</div>` : ""}
     <div class="sub" style="margin-top:6px;font-size:12px">예상 가격은 "이 가격에 오면 신호가 나는 자리"를 계산한 값이에요. 실제로 그 가격까지 움직인다는 보장은 아닙니다.</div>`;
 }
 function renderLegend() {
@@ -881,7 +881,7 @@ function renderEnv() {
     body = "";
     $("#d-sig").innerHTML = `<span class="sig sigbig ${g.key}">${g.label}</span>`;
   }
-  const bt = BT[envCfg.stop], std = envCfg.n === 13 && envCfg.up === 8 && envCfg.dn === 8;
+  const bt = BT[envCfg.stop], std = envCfg.n === 13 && envCfg.up === 8 && envCfg.dn === 7;
   const lockUi = pinOpen
     ? `<div class="env-row"><span>제작자 비밀번호</span><div class="step"><input id="pin" type="password" inputmode="numeric" autocomplete="off" style="width:96px"><button data-pin="ok" style="width:auto;padding:0 12px">확인</button><button data-pin="cancel" style="width:auto;padding:0 12px">취소</button></div></div>${pinMsg ? `<div class="sub" style="color:var(--up)">${pinMsg}</div>` : ""}`
     : `<div style="text-align:right;margin-top:4px"><button data-pin="open" style="background:none;border:none;color:#4a505c;font-size:12px;padding:8px 0">🔒 제작자 설정</button></div>`;
@@ -897,13 +897,13 @@ function renderEnv() {
   $("#d-env").innerHTML = `<h3>제작자 설정 · Envelope + 볼린저</h3><div class="sub" style="margin:4px 0 6px;color:var(--warn)">잠금 해제됨</div>` + fields.map(([k, label]) =>
     `<div class="env-row"><span>${label}</span><div class="step"><input inputmode="decimal" data-env-in="${k}" value="${envCfg[k]}"><button data-env-step="${k}" data-d="1">+</button><button data-env-step="${k}" data-d="-1">−</button></div></div>`).join("")
     + `<div class="env-row"><span>손절</span><div class="step">${[0, 10, 15].map(v => `<button data-stop="${v}" style="width:auto;padding:0 10px;${envCfg.stop === v ? "border-color:var(--text);font-weight:700" : "color:var(--sub)"}">${v ? "-" + v + "%" : "없음"}</button>`).join("")}</div></div>`
-    + `<div class="sub" style="margin-top:8px">${bt ? `전 종목 10년 검증${std ? "" : " (기본값 13·8% 기준)"}: 반등 확인 매수 승률 ${bt[0]}%, 거래당 평균 +${bt[1]}%` : "이 손절 설정은 아직 검증하지 않았어요 (검증값: 손절 -10%)."}</div>
+    + `<div class="sub" style="margin-top:8px">${bt ? `전 종목 10년 검증${std ? "" : " (기본값 13일·−7%·+8% 기준)"}: 반등 확인 매수 승률 ${bt[0]}%, 거래당 평균 +${bt[1]}%` : "이 손절 설정은 아직 검증하지 않았어요 (검증값: 손절 -10%)."}</div>
     <div style="text-align:right"><button data-pin="lock" style="background:none;border:none;color:var(--sub);font-size:12px;padding:8px 0">🔒 다시 잠그기</button></div>`;
 }
 function setEnv(k, v) {
   const lim = { n: [1, 200, 1], up: [0.5, 50, 0.5], dn: [0.5, 50, 0.5] }[k];
   v = Math.round(Math.min(lim[1], Math.max(lim[0], +v || lim[0])) / lim[2]) * lim[2];
-  envCfg[k] = k === "n" ? Math.round(v) : +v.toFixed(1); store.set("env_cfg_v2", envCfg);
+  envCfg[k] = k === "n" ? Math.round(v) : +v.toFixed(1); store.set("env_cfg_v3", envCfg);
   renderEnv(); renderLegend(); drawChart();
 }
 document.addEventListener("click", e => {
@@ -918,7 +918,7 @@ document.addEventListener("click", e => {
     renderEnv(); if (pinOpen) setTimeout(() => $("#d-env").scrollIntoView({ behavior: "smooth", block: "center" }), 60); return;
   }
   const sp = e.target.closest("[data-stop]");
-  if (sp) { envCfg.stop = +sp.dataset.stop; store.set("env_cfg_v2", envCfg); renderEnv(); drawChart(); return; }
+  if (sp) { envCfg.stop = +sp.dataset.stop; store.set("env_cfg_v3", envCfg); renderEnv(); drawChart(); return; }
   const ln = e.target.closest("[data-line]");
   if (ln) { lines[ln.dataset.line] = !lines[ln.dataset.line]; store.set("lines", lines); renderLegend(); drawChart(); }
 });
