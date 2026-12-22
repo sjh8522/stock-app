@@ -2,9 +2,9 @@
 매일 장 마감 후 코스피·코스닥 전 종목 스캔 → docs/scan.json (앱의 '종목 발굴' 탭이 읽음)
 
 목록
-  buy    : Envelope(13, ±8%) 하단 근처(1% 이내)·이탈 = 매수 신호
-  near   : Envelope 하단 위 6% 이내 (1~3% = 매수 대기)
-  sell   : Envelope 상단 위 = 매도 신호
+  buy    : 빨강선(Envelope 13, −8%)·볼린저 하단 이탈 후 두 번째 바닥 양봉 반등 = 매수 신호
+  near   : 빨강선 이탈 중(매수 대기) 또는 빨강선 위 3% 이내
+  sell   : 파랑선(+8%) 위 = 매도 신호
   gap    : 위쪽에 아직 안 메운 하락갭이 있는 종목 (갭 메움 목표가 위) - 하락추세 제외
 하락추세 판정은 TREND_FILTER 로 선택 (백테스트 결과로 결정)
 
@@ -29,7 +29,7 @@ KST = timezone(timedelta(hours=9))
 OUT = ROOT / "docs" / "scan.json"
 ENV_N, ENV_DN, ENV_UP, STOP = 13, 0.08, 0.08, 0.10   # Envelope 13일 · 상단 +8% · 하단 −8%
 BUY_NEAR = 0.01         # 하단 위 1% 이내 = 하단 근처 (매수)
-NEAR_PCT = 0.06          # 볼린저 하단 위 6% 이내 = 감시 (3% 이내 = 매수 대기)
+NEAR_PCT = 0.03          # 빨강선 위 3% 이내 = 감시
 BB_N, BB_K = 20, 2       # 볼린저 밴드 (기간 20일, 표준편차 2배)
 
 
@@ -105,7 +105,7 @@ def scan_one(code, name, market, d, today=None):
     sd20 = pd.Series(c).rolling(20).std().to_numpy()
     lower, upper, bbl = m13 * (1 - ENV_DN), m13 * (1 + ENV_UP), ma20 - 2 * sd20
     bbu = ma20 + 2 * sd20
-    eb = c <= lower * (1 + BUY_NEAR)   # Envelope 하단(빨강) 근처·이탈 = 매수 신호
+    eb = (c <= lower) & (c <= bbl)     # 빨강선 + 볼린저 하단 동시 이탈 (매수 대기)
     # 고점 매도 신호 (앱과 같은 규칙): 최근 5일 안에 고가≥매도선(보라) 또는 종가≥볼린저 상단 → 오늘 음봉 + 전일 대비 하락
     bbu = ma20 + 2 * sd20
     hot = (h >= upper) | (c >= bbu)
@@ -144,9 +144,9 @@ def scan_one(code, name, market, d, today=None):
     lists = []
     if over:
         lists.append("sell")
-    if signal_today:
+    if bounce_today:                      # 두 번째 바닥 상승 확인 = 매수
         lists.append("buy")
-    elif dist_lower <= NEAR_PCT * 100:
+    elif signal_today or dist_lower <= NEAR_PCT * 100:
         lists.append("near")
     if gap_up:
         lists.append("gap")
@@ -161,7 +161,7 @@ def scan_one(code, name, market, d, today=None):
         "gapUp": gap_up, "gapDown": gap_dn,
         "open": round(o[i]),
         # 내일 선매수·선매도 지정가 (오늘 종가까지로 계산, backtest/limit.py 와 같은 수식)
-        "preBuy": round((1 - ENV_DN) * c[-12:].sum() / (13 - (1 - ENV_DN)) * (1 + BUY_NEAR)),
+        "preBuy": round(min((1 - ENV_DN) * c[-12:].sum() / (13 - (1 - ENV_DN)), bbl[i])),
         "preMid": round(c[-12:].sum() / 12),
         "preUp": round((1 + ENV_UP) * c[-12:].sum() / (13 - (1 + ENV_UP))),
         # 장중 자동 감시용: 최근 19일 종가 (오늘 현재가를 더해 Envelope·볼린저를 다시 계산)
@@ -204,7 +204,7 @@ def main():
     out = {"updated": datetime.now(KST).strftime("%Y-%m-%d %H:%M"), "dataDate": data_date, "intraday": intraday, "scanned": scanned, "demo": demo,
            "trendFilter": TREND_FILTER, "counts": counts, "stocks": rows,
            # 전 종목 10년 백테스트 (results/filters_report.md)
-           "stats": {"env_win": None, "bb_win": 46.2, "bb_avg": 1.22, "bounce_win": 63.2, "bounce_avg": 1.43, "gapfill_20d": 62.7, "gapfill_60d": 76.5}}
+           "stats": {"env_win": 49.1, "env_avg": 2.56, "bb_win": 46.2, "bb_avg": 1.22, "bounce_win": 63.2, "bounce_avg": 1.43, "gapfill_20d": 62.7, "gapfill_60d": 76.5}}
     OUT.parent.mkdir(exist_ok=True)
     OUT.write_text(json.dumps(out, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
     print(f"스캔 {scanned}종목 (조건검색 대상 {len(rows)}) → 매도 {counts['sell']} · 매수 {counts['buy']} · 근접 {counts['near']} · 갭 {counts['gap']} ({time.time()-t0:.0f}s)")
