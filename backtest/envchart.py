@@ -1,4 +1,4 @@
-"""Envelope 13·−8% (기존·수익 우선) 과 10·−10% (신호 우선) 를 같은 종목 차트에서 비교한 그림"""
+"""Envelope 13·-8% (기존·수익 우선) 과 10·-10% (신호 우선) 를 같은 종목 차트에서 비교한 그림"""
 import sys
 from pathlib import Path
 import numpy as np, pandas as pd
@@ -50,7 +50,7 @@ def main():
     _, code, name, d = best
     d = d.iloc[-(DAYS + 60):]
     sets = [("기존 · 수익 우선 — Envelope 13일 · ±8%  (두 번째 바닥 반등만 매수)", 13, 0.08, True),
-            ("신호 우선 — Envelope 10일 · −10%  (첫 반등도 매수)", 10, 0.10, False)]
+            ("신호 우선 — Envelope 10일 · -10%  (첫 반등도 매수)", 10, 0.10, False)]
     fig, axes = plt.subplots(2, 1, figsize=(10, 11), dpi=130, sharex=True, facecolor="#111317")
     x = np.arange(DAYS); D = d.iloc[-DAYS:]
     for ax, (title, n, dn, sec) in zip(axes, sets):
@@ -62,7 +62,7 @@ def main():
         ax.bar(x, np.abs(c - o) + 1e-9, bottom=np.minimum(o, c), color=col, width=0.7)
         ax.plot(x, up[off:], color="#3182f6", lw=1.6, label=f"파랑선 (+8%)")
         ax.plot(x, m[off:], color="#c9ced8", lw=3); ax.plot(x, m[off:], color="#000000", lw=1.6, label=f"검정선 ({n}일선) = 매도")
-        ax.plot(x, lo[off:], color="#f04452", lw=1.6, label=f"빨강선 (−{int(dn*100)}%)")
+        ax.plot(x, lo[off:], color="#f04452", lw=1.6, label=f"빨강선 (-{int(dn*100)}%)")
         for b in buys:
             k = b - off; ax.annotate("매수", (k, l[k]), xytext=(k, l[k] * 0.93), color="#ff6b78", ha="center", fontsize=10, fontweight="bold",
                                      arrowprops=dict(arrowstyle="-|>", color="#ff6b78"))
