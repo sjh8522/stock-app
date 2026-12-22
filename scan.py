@@ -82,6 +82,21 @@ def open_gaps(h, l, c):
     return above, below
 
 
+def tf_signal(d, rule):
+    """주봉(W)·월봉(M)에 같은 Envelope 규칙 적용 → 현재 상태"""
+    r = d.resample(rule).agg({"Open": "first", "High": "max", "Low": "min", "Close": "last"}).dropna()
+    if len(r) < 36:
+        return None
+    o, c = r["Open"].to_numpy(float), r["Close"].to_numpy(float)
+    m = sma(c, ENV_N); ma = sma(c, 20); sd = pd.Series(c).rolling(20).std().to_numpy()
+    lo, up, bbl = m * (1 - ENV_DN), m * (1 + ENV_UP), ma - 2 * sd
+    eb = (c <= lo) & (c <= bbl)
+    i = len(c) - 1
+    bounce = bool(eb[i - 1] and c[i] > c[i - 1] and c[i] > o[i] and eb[max(0, i - 30):i - 2].any())
+    k = "sell" if c[i] >= up[i] else "buy" if bounce else "wait" if eb[i] else "near"
+    return {"k": k, "dist": round((c[i] / lo[i] - 1) * 100, 1), "lower": round(lo[i]), "mid": round(m[i]), "upper": round(up[i])}
+
+
 def live_base(c, eb, dates, today):
     k = len(c) - 1
     if today and str(dates[k].date()) == today:
@@ -160,6 +175,7 @@ def scan_one(code, name, market, d, today=None):
         "stop": round(c[i] * (1 - STOP)), "toMid": round((m13[i] / c[i] - 1) * 100, 1),
         "gapUp": gap_up, "gapDown": gap_dn,
         "open": round(o[i]),
+        "vol20": round(float(np.mean(v[-21:-1]))),   # 최근 20일 평균 거래량 (수급 급증 감지 기준)
         # 내일 선매수·선매도 지정가 (오늘 종가까지로 계산, backtest/limit.py 와 같은 수식)
         "preBuy": round(min((1 - ENV_DN) * c[-12:].sum() / (13 - (1 - ENV_DN)), bbl[i])),
         "preMid": round(c[-12:].sum() / 12),
@@ -168,6 +184,9 @@ def scan_one(code, name, market, d, today=None):
         "c19": [round(x) for x in c[-19:]] if lists else None,
         # 실시간 조건검색용 기준값: '오늘 장' 직전까지의 데이터 (장중 스캔이면 오늘 봉을 뺌)
         "base": live_base(c, eb, dates, today),
+        # 중기(주봉)·장기(월봉) 신호 — 같은 설정값(13일·±8%)
+        "w": tf_signal(d, "W-FRI"),
+        "m": tf_signal(d, "ME"),
     }
 
 
@@ -183,7 +202,7 @@ def main():
         lst = lst[lst["Market"].astype(str).str.startswith(("KOSPI", "KOSDAQ"))]
         lst = lst[~lst["Name"].astype(str).str.contains("스팩|제\\d+호") & lst[col].astype(str).str.endswith("0")]
         mk = {str(r[col]).zfill(6): ("KOSDAQ" if str(r["Market"]).startswith("KOSDAQ") else "KOSPI", r["Name"]) for _, r in lst.iterrows()}
-        bt.START_DATA = (datetime.now(KST) - timedelta(days=500)).strftime("%Y-%m-%d")
+        bt.START_DATA = (datetime.now(KST) - timedelta(days=2300)).strftime("%Y-%m-%d")   # 월봉 신호용 약 6년
         with ThreadPoolExecutor(8) as ex:
             got = list(ex.map(bt.download, [(k, v[1]) for k, v in mk.items()]))
         data = [(c, n, mk[c][0], d) for c, n, d in got]

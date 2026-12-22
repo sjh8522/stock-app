@@ -181,6 +181,8 @@
   <div id="home-main">
     <div class="hseg" id="hseg"><button data-home="trade" class="on">매매 가능</button><button data-home="cond">조건 검색</button><button data-home="fav">관심 종목</button></div>
     <div id="home-trade">
+      <div class="chips" id="hz"></div><div class="chips" id="hz-sub"></div>
+      <div class="sub" id="hz-meta" style="margin:10px 18px 0"></div>
       <div class="sub" id="trade-meta" style="margin:12px 18px 0"></div>
       <div id="trade-list" class="list"></div>
     </div>
@@ -435,14 +437,14 @@ async function loadScan(force) {
 }
 const tagHtml = x => {
   const gapT = x.lists.includes("gap") ? `<span class="tag gap">갭</span>` : "", downT = x.down ? `<span class="tag">하락추세</span>` : "";
-  const k = scan ? classify(x).key : "";
+  const k = hz !== "D" ? hzKey[x.code] : scan ? classify(x).key : "";
   return (({ buy: `<span class="tag buy">상승 확인 매수</span>`, sell: `<span class="tag sell">파랑선 매도</span>`, wait: `<span class="tag near">빨강선 이탈</span>` })[k] || "") + gapT + downT;
 };
 const tagScan = x => "";
 function stockRow(x, info, p) {
   const price = p ? p.price : x.price, chg = p ? p.rate : x.change, cls = chg > 0 ? "up" : chg < 0 ? "down" : "flat";
   return `<div class="item" data-code="${esc(x.code)}"><div><div class="nm">${esc(x.name)}${tagHtml(x)}</div><div class="cd">${esc(x.code)} · ${esc(x.market)}</div>${info ? `<div class="info">${info}</div>` : ""}</div>
-    <div class="r">${winBadge(x.code)}<div class="p">${won(price)}</div><div class="c ${cls}">${chg > 0 ? "+" : ""}${(+chg).toFixed(2)}%</div></div></div>`;
+    <div class="r">${hz === "D" ? winBadge(x.code) : ""}<div class="p">${won(price)}</div><div class="c ${cls}">${chg > 0 ? "+" : ""}${(+chg).toFixed(2)}%</div></div></div>`;
 }
 // 이 종목 매매 신호 승률 (종목 화면과 같은 한국투자증권 일봉 약 1.2~1.6년으로 계산)
 function winBadge(code) {
@@ -550,6 +552,9 @@ document.addEventListener("click", e => {
 });
 function renderTrade() {
   if (!scan) return;
+  renderHz();
+  if (hz !== "D") return renderHzTrade();
+  $("#trade-meta").style.display = adminOn ? "" : "none";
   const g = tradeGroups(), on = liveDay(), st = scan.stats || {};
   $("#trade-meta").style.display = adminOn ? "" : "none";
   $("#trade-meta").innerHTML = `${esc(scan.updated)} 스캔 · ${scan.scanned.toLocaleString()}종목 중 자동 선별${scanExDown ? " · 하락추세 제외" : ""}<br>`
@@ -573,6 +578,129 @@ async function monitorTick() {               // 장중 1분마다 후보 종목 
   }
   monitorBusy = false; renderTrade();
 }
+/* ---------- 매매 기준: 스캘핑(틱) · 단타(3·5·10분봉) · 단기(일봉) · 중기(주봉) · 장기(월봉) · 수급 ----------
+   모두 같은 설정값(Envelope 13·+8%·−8% + 볼린저 하단, 두 번째 바닥 상승 확인 매수 · 파랑선 매도)을 각 봉에 적용 */
+const HZ = [["T", "스캘핑"], ["m", "단타"], ["D", "단기"], ["W", "중기"], ["M", "장기"], ["F", "수급"]];
+let hz = store.get("hz", "D"), dtN = store.get("dt_n", 5);
+const TICK_N = 10, intra = {}, ticks = {}, volHist = {}, hzKey = {};
+function renderHz() {
+  $("#hz").innerHTML = HZ.map(([k, t]) => `<button data-hz="${k}" class="${hz === k ? "on" : ""}">${t}</button>`).join("");
+  $("#hz-sub").style.display = hz === "m" ? "" : "none";
+  $("#hz-sub").innerHTML = [3, 5, 10].map(n => `<button data-dtn="${n}" class="${dtN === n ? "on" : ""}">${n}분봉</button>`).join("");
+  const env = `Envelope ${envCfg.n}·+${envCfg.up}%·−${envCfg.dn}%`;
+  $("#hz-meta").innerHTML = ({ T: `스캘핑 · ${TICK_N}틱봉 기준 · ${env} · 관심·후보 종목 실시간 체결 수집`, m: `단타 · ${dtN}분봉 기준 · ${env} · 관심·후보 종목`,
+    D: `단기 · 일봉 기준 · ${env}`, W: `중기 · 주봉 기준 · ${env}`, M: `장기 · 월봉 기준 · ${env}`,
+    F: "수급 · 1분 거래량이 평소(20일 평균)의 몇 배로 몰리는지 실시간 감지" })[hz]
+    + (hz === "T" || hz === "m" ? `<br><span style="color:#f5a524">분·틱봉은 움직임이 작아 ±${envCfg.dn}% 선에 닿는 일이 드물어요</span>` : "")
+    + ((hz === "T" || hz === "m" || hz === "F") && !marketOpen() ? `<br>장중(09:00~15:30)에만 실시간으로 계산돼요` : "");
+}
+document.addEventListener("click", e => {
+  const h = e.target.closest("[data-hz]"), d = e.target.closest("[data-dtn]");
+  if (h) { hz = h.dataset.hz; store.set("hz", hz); intraAt = 0; renderTrade(); hz === "D" ? verifyTick() : intraTick(); }
+  else if (d) { dtN = +d.dataset.dtn; store.set("dt_n", dtN); renderTrade(); }
+});
+const lastPx = c => live[c] ? live[c].price : ticks[c] && ticks[c].arr.length ? ticks[c].arr[ticks[c].arr.length - 1].p : intra[c] && intra[c].rows.length ? intra[c].rows[intra[c].rows.length - 1].c : 0;
+const fakeX = c => ({ code: c, name: (NAME[c] || [])[1] || c, market: (NAME[c] || [])[2] || "", lists: [], price: lastPx(c), change: live[c] ? live[c].rate : 0 });
+function hzCands() {                       // 단타·스캘핑 감시 대상: 관심 종목 + 일봉 신호·근접 종목 + 수급 포착 종목
+  const g = tradeGroups(), set = [], add = c => { if (c && !set.includes(c)) set.push(c); };
+  favs.forEach(add); g.buy.concat(g.wait, g.sell).forEach(r => add(r[0].code)); flowList().slice(0, 8).forEach(r => add(r.x.code)); g.near.forEach(r => add(r[0].code));
+  return set.slice(0, cfg && cfg.env === "paper" ? 10 : 30);
+}
+function tickBars(K) {
+  const out = [], a = K.arr, d = ymd(kstNow());
+  for (let i = 0; i + TICK_N <= a.length; i += TICK_N) {
+    const s = a.slice(i, i + TICK_N);
+    out.push({ d, t: s[0].t, o: s[0].p, h: Math.max(...s.map(q => q.p)), l: Math.min(...s.map(q => q.p)), c: s[s.length - 1].p, v: s.reduce((x, q) => x + q.v, 0) });
+  }
+  return out;
+}
+let intraBusy = false, intraAt = 0;
+async function intraTick() {
+  if (!scan || intraBusy || !(cfg && cfg.appkey) || (hz !== "m" && hz !== "T") || homeTab !== "trade" || stack[stack.length - 1] !== "home" || !marketOpen()) return;
+  if (Date.now() - intraAt < (hz === "T" ? 3e3 : 30e3)) return;
+  intraBusy = true; const mode = hz;
+  try {
+    for (const code of hzCands()) {
+      if (hz !== mode || homeTab !== "trade" || stack[stack.length - 1] !== "home") break;
+      try {
+        if (mode === "m") {
+          const I = intra[code] || (intra[code] = { rows: [] });
+          const nw = await getMinutes(code, I.rows.length ? 1 : 12), map = {};
+          I.rows.concat(nw).forEach(r => map[r.d + r.t] = r); I.rows = Object.values(map).sort((a, b) => (a.d + a.t) < (b.d + b.t) ? -1 : 1);
+        } else {
+          const K = ticks[code] || (ticks[code] = { arr: [], keys: new Set() });
+          const j = await kisGet(QP + "inquire-ccnl", "FHKST01010300", { FID_COND_MRKT_DIV_CODE: "J", FID_INPUT_ISCD: code });
+          const out = (Array.isArray(j.output) ? j.output : []).filter(r => r && +r.stck_prpr > 0).reverse();
+          out.forEach(r => { const k = r.stck_cntg_hour + "|" + r.stck_prpr + "|" + r.cntg_vol; if (!K.keys.has(k)) { K.keys.add(k); K.arr.push({ t: r.stck_cntg_hour, p: +r.stck_prpr, v: +r.cntg_vol }); } });
+          if (out.length && out[out.length - 1].tday_rltv) K.str = +out[out.length - 1].tday_rltv;      // 체결강도
+          if (K.arr.length > 4000) K.arr = K.arr.slice(-4000);
+        }
+      } catch (e) { if (e.message === "NEED_KEY") break; }
+      requestRender();
+    }
+  } finally { intraBusy = false; intraAt = Date.now(); }
+}
+function flowList() {                     // 수급: 최근 1~6분 거래량 증가 속도 ÷ 평소 1분 거래량
+  if (!scan) return [];
+  const out = [];
+  for (const x of scan.stocks) {
+    const h = volHist[x.code]; if (!h || h.length < 2 || !x.vol20) continue;
+    const a = h[h.length - 1]; let b = null; for (const q of h) if (a.t - q.t >= 60e3) b = q; if (!b) b = h[0];
+    const dt = (a.t - b.t) / 60e3; if (dt < 0.4 || a.vol <= b.vol) continue;
+    const rate = (a.vol - b.vol) / dt / (x.vol20 / 380), pr = (a.p / b.p - 1) * 100;
+    if (rate >= 3) out.push({ x, rate, pr, dt, val: (a.vol - b.vol) * a.p });
+  }
+  return out.sort((p, q) => q.rate - p.rate);
+}
+const hzText = k => ({ buy: "두 번째 바닥 상승 확인 · 매수", sell: "파랑선 위 · 매도", wait: "빨강선 이탈 · 상승 확인 대기", near: "감시" })[k];
+function hzGroups(mode) {
+  const g = { buy: [], sell: [], wait: [], near: [] };
+  for (const k in hzKey) delete hzKey[k];
+  if (mode === "F") {
+    for (const f of flowList()) {
+      const k = f.rate >= 5 && f.pr >= 0.3 ? "buy" : f.rate >= 5 && f.pr <= -0.3 ? "sell" : f.pr >= 0 ? "wait" : null; if (!k || (scanExDown && f.x.down)) continue;
+      hzKey[f.x.code] = k;
+      g[k].push([f.x, `최근 ${f.dt.toFixed(1)}분 거래량 <b style="color:var(--text)">평소의 ${f.rate.toFixed(1)}배</b> · 가격 ${f.pr > 0 ? "+" : ""}${f.pr.toFixed(2)}% · 거래대금 ${won(f.val / 1e8 * 10) / 10}억`, -f.rate]);
+    }
+    return g;
+  }
+  if (mode === "W" || mode === "M") {
+    const f = mode === "W" ? "w" : "m", nm = mode === "W" ? "주봉" : "월봉";
+    for (const x of scan.stocks) {
+      if (scanExDown && x.down) continue; const S = x[f]; if (!S) continue;
+      const k = S.k === "near" ? (S.dist >= 0 && S.dist <= WATCH_PCT ? "near" : null) : S.k; if (!k) continue;
+      hzKey[x.code] = k;
+      g[k].push([x, `${nm} · ${hzText(k)} · 빨강선까지 ${S.dist}%` + pp(S.lower, S.upper, Math.round(S.lower * 0.9), "빨강", "파랑"), S.dist]);
+    }
+  } else {
+    const nm = mode === "m" ? `${dtN}분봉` : `${TICK_N}틱봉`;
+    for (const code of hzCands()) {
+      const x = scanMap[code] || fakeX(code);
+      const bars = mode === "m" ? (intra[code] ? aggMin(intra[code].rows, dtN) : null) : (ticks[code] ? tickBars(ticks[code]) : null);
+      const G = bars && bars.length > 22 ? comboAnalyze(bars) : null;
+      if (!G) {
+        if (marketOpen()) g.near.push([x, mode === "T" ? `${nm} · 체결 모으는 중 ${ticks[code] ? ticks[code].arr.length : 0}/${23 * TICK_N}틱` : `${nm} · ${intra[code] ? "분봉이 아직 부족해요" : "분봉 불러오는 중…"}`, 999]);
+        continue;
+      }
+      const k = G.key === "buy" ? "buy" : G.key === "sell" ? "sell" : G.ebLast ? "wait" : "near";
+      hzKey[code] = k;
+      g[k].push([x, `${nm} · ${hzText(k)} · 빨강선까지 ${G.dist.toFixed(1)}%` + (mode === "T" && ticks[code].str ? ` · 체결강도 ${ticks[code].str.toFixed(0)}%` : "") + pp(G.d, G.u, Math.round(G.d * 0.9), "빨강", "파랑"), G.dist]);
+    }
+  }
+  ["buy", "wait", "near"].forEach(k => g[k].sort((a, b) => a[2] - b[2]));
+  return g;
+}
+function renderHzTrade() {
+  $("#trade-meta").style.display = "none";
+  const g = hzGroups(hz);
+  const sec = (id, t, sub, arr, max) => `<div class="sec ${secOpen[id] ? "open" : ""}" data-sec="${id}">${t}<span>${sub} ${arr.length}</span><span class="arw">▾</span></div>`
+    + (!secOpen[id] ? "" : arr.length ? arr.slice(0, max).map(([x, info]) => stockRow(x, info, live[x.code])).join("") : `<div class="empty" style="padding:12px">해당 종목 없음</div>`);
+  $("#trade-list").innerHTML = hz === "F"
+    ? sec("buy", "① 수급 매수", "거래량 5배↑ + 가격 상승", g.buy, 40) + sec("sell", "② 수급 매도", "거래량 5배↑ + 가격 하락", g.sell, 40) + sec("wait", "③ 수급 유입", "거래량 3배↑", g.wait, 40)
+    : sec("buy", "① 매수 신호", "두 번째 바닥 상승 확인", g.buy, 50) + sec("sell", "② 매도 신호", "파랑선 위", g.sell, 50)
+      + sec("wait", "③ 매수 대기", "빨강선 이탈 · 상승 확인 대기", g.wait, 50) + sec("near", "④ 감시 중", hz === "W" || hz === "M" ? `빨강선 위 ${WATCH_PCT}% 이내` : "그 밖의 후보", g.near, 40);
+}
+
 /* ---------- 실시간 시세 일괄 조회 (관심종목 멀티시세 API, 1회 30종목) ---------- */
 let sweepBusy = false, sweepAt = 0, sweepN = 0, multiOk = null, multiErr = "";
 async function multiQuote(codes) {
@@ -596,7 +724,9 @@ async function liveSweep(force) {               // 장중 15초마다 1,024종�
       if (stack[stack.length - 1] !== "home" || (homeTab !== "cond" && homeTab !== "trade")) break;
       const rows = await multiQuote(codes.slice(k, k + 30));
       const t = Date.now();
-      rows.forEach(r => { live[r.code] = Object.assign(r, { t }); n++; });
+      rows.forEach(r => { live[r.code] = Object.assign(r, { t }); n++;
+        const h = volHist[r.code] || (volHist[r.code] = []); h.push({ t, vol: r.vol, p: r.price });   // 수급 감지용 거래량 기록 (최근 6분)
+        while (h.length > 1 && t - h[0].t > 6 * 60e3) h.shift(); });
       multiOk = true;
       if ((k / 30) % 8 === 7) requestRender();
     }
@@ -1311,7 +1441,7 @@ function restartPolling() {
     try {
       if (now === "home" && homeTab === "fav" && cfg && cfg.appkey) await refreshFavs();
       if (now === "home" && (homeTab === "trade" || homeTab === "cond")) await liveSweep();
-      if (now === "home" && homeTab === "trade") { if (multiOk === false) await monitorTick(); await verifyTick(); }
+      if (now === "home" && homeTab === "trade") { if (multiOk === false) await monitorTick(); if (hz === "D") await verifyTick(); else await intraTick(); }
       if (now === "detail" && cur && cur.live) {
         const p = await getPrice(cur.code); cur.live = p; renderLive(); mergeLive();
         if (tf === "m" && cur.min) { const nw = await getMinutes(cur.code, 1); const map = {}; cur.min.concat(nw).forEach(r => map[r.d + r.t] = r); cur.min = Object.values(map).sort((a, b) => (a.d + a.t) < (b.d + b.t) ? -1 : 1); }
