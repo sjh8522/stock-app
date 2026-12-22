@@ -27,7 +27,7 @@ import backtest as bt  # noqa: E402
 
 KST = timezone(timedelta(hours=9))
 OUT = ROOT / "docs" / "scan.json"
-ENV_N, ENV_DN, ENV_UP, STOP = 13, 0.08, 0.08, 0.10   # Envelope 13일 · 상단 +8% · 하단 −8%
+ENV_N, ENV_DN, ENV_UP, STOP = 14, 0.08, 0.08, 0.10   # Envelope 14일 · 상단 +8% · 하단 −8%
 BUY_NEAR = 0.01         # 하단 위 1% 이내 = 하단 근처 (매수)
 NEAR_PCT = 0.03          # 빨강선 위 3% 이내 = 감시
 BB_N, BB_K = 20, 2       # 볼린저 밴드 (기간 20일, 표준편차 2배)
@@ -47,6 +47,33 @@ def bb_reach(c, k):
 GAP_MIN, GAP_LOOK, GAP_RANGE = 0.02, 120, 0.15
 # 하락추세 = 52주 최저가 대비 15% 이내 (신저가권). 백테스트에서 승률을 가장 덜 깎은 기준
 TREND_FILTER = "notlow"
+
+
+def rsi_arr(c, n=14):
+    out = np.full(len(c), np.nan); d = np.diff(c)
+    if len(d) < n: return out
+    up, dn = np.where(d > 0, d, 0.0), np.where(d < 0, -d, 0.0); au, ad = up[:n].mean(), dn[:n].mean()
+    out[n] = 100 if ad == 0 else 100 - 100 / (1 + au / ad)
+    for k in range(n, len(d)):
+        au = (au * (n - 1) + up[k]) / n; ad = (ad * (n - 1) + dn[k]) / n
+        out[k + 1] = 100 if ad == 0 else 100 - 100 / (1 + au / ad)
+    return out
+
+
+def down_arr(c):
+    """하락 구간: 종가 < 60일선 · 60일선 하락 · MACD(12,26) < 0"""
+    m60 = sma(c, 60); s = pd.Series(c); macd = (s.ewm(span=12, adjust=False).mean() - s.ewm(span=26, adjust=False).mean()).to_numpy()
+    with np.errstate(invalid="ignore"):
+        return (c < m60) & (m60 < np.concatenate([[np.nan], m60[:-1]])) & (macd < 0)
+
+
+def rsi14(c, n=14):
+    d = np.diff(c); up = np.where(d > 0, d, 0.0); dn = np.where(d < 0, -d, 0.0)
+    if len(d) < n: return 50.0
+    au, ad = up[:n].mean(), dn[:n].mean()
+    for k in range(n, len(d)):
+        au = (au * (n - 1) + up[k]) / n; ad = (ad * (n - 1) + dn[k]) / n
+    return 100.0 if ad == 0 else 100 - 100 / (1 + au / ad)
 
 
 def sma(x, n):
@@ -98,12 +125,14 @@ def tf_signal(d, rule):
 
 
 # 매매 방식 3가지 (backtest/optimize.py 검증, 2021~ 검증 기간 기준)
-#  p 수익 우선: 13·−8% + 볼린저 하단 · 두 번째 바닥 반등 · 코스피 20일 −5% 이상 급락 중 · 60일 고점 대비 −25% 이상 하락 → 13일선 매도
+#  p 수익 우선: 14·−8% + 볼린저 하단 · 두 번째 바닥 반등 · 코스피 20일 −5% 이상 급락 중 · 60일 고점 대비 −25% 이상 하락 → 13일선 매도
 #  s 신호 우선: 10·−10% + 볼린저 하단 · 첫 반등도 매수 → 10일선 매도
 #  o 기존     : 13·−8% + 볼린저 하단 · 두 번째 바닥 반등 → 파랑선(+8%) 매도
-MODES = {"p": dict(n=13, dn=0.08, up=0.08, sec=True, exit="mid", mkt=True, dd=True),
+MODES = {"p": dict(n=14, dn=0.08, up=0.08, sec=True, exit="mid", mkt=True, dd=True),
          "s": dict(n=10, dn=0.10, up=0.08, sec=False, exit="mid", mkt=False, dd=False),
-         "o": dict(n=13, dn=0.08, up=0.08, sec=True, exit="up", mkt=False, dd=False)}
+         "o": dict(n=14, dn=0.08, up=0.08, sec=True, exit="up", mkt=False, dd=False),
+         # u 내 공식: 종가 < 하단(14·−8%) · RSI(14) ≤ 40 · 하락 구간 아님 → 매수 / 종가 > 상단 · RSI ≥ 70 → 매도
+         "u": dict(n=14, dn=0.08, up=0.08, sec=False, exit="rsi", mkt=False, dd=False, rule="u")}
 MR = {}   # 코스피 20일 수익률 {YYYY-MM-DD: r20}
 
 
@@ -115,6 +144,10 @@ def mode_state(o, h, c, dates, cfg):
         eb = (c <= lo) & (c <= ma - 2 * sd)
         prevc = np.concatenate([[np.nan], c[:-1]])
         ent = np.concatenate([[False], eb[:-1]]) & (c > prevc) & (c > o)
+        if cfg.get("rule") == "u":
+            r = rsi_arr(c); dn_ = down_arr(c)
+            ent = (c < lo) & (r <= 40) & ~dn_
+            eb = c < lo
         if cfg["sec"]:
             ent &= (pd.Series(eb.astype(float)).shift(3).rolling(28).sum() >= 1).to_numpy()
         if cfg["mkt"]:
@@ -122,7 +155,7 @@ def mode_state(o, h, c, dates, cfg):
             ent &= mr <= -0.05
         if cfg["dd"]:
             ent &= c <= pd.Series(h).rolling(60, min_periods=1).max().to_numpy() * 0.75
-        ex = (c >= np.nan_to_num(m, nan=1e18)) if cfg["exit"] == "mid" else (c >= np.nan_to_num(up, nan=1e18))
+        ex = (c >= np.nan_to_num(m, nan=1e18)) if cfg["exit"] == "mid" else ((c > np.nan_to_num(up, nan=1e18)) & (rsi_arr(c) >= 70)) if cfg["exit"] == "rsi" else (c >= np.nan_to_num(up, nan=1e18))
     i, last, state = max(n - 200, 30), n - 1, None
     while i <= last:
         if not ent[i]: i += 1; continue
@@ -225,20 +258,22 @@ def scan_one(code, name, market, d, today=None):
         "stop": round(c[i] * (1 - STOP)), "toMid": round((m13[i] / c[i] - 1) * 100, 1),
         "gapUp": gap_up, "gapDown": gap_dn,
         "open": round(o[i]),
-        "vol20": round(float(np.mean(v[-21:-1]))),   # 최근 20일 평균 거래량 (수급 급증 감지 기준)
+        "vol20": round(float(np.mean(v[-21:-1]))),
+        "rsi": round(float(rsi14(c)), 1),               # RSI(14) — 40 이하 매수 후보 · 70 이상 매도 후보   # 최근 20일 평균 거래량 (수급 급증 감지 기준)
         # 내일 선매수·선매도 지정가 (오늘 종가까지로 계산, backtest/limit.py 와 같은 수식)
-        "preBuy": round(min((1 - ENV_DN) * c[-12:].sum() / (13 - (1 - ENV_DN)), bbl[i])),
-        "preMid": round(c[-12:].sum() / 12),
-        "preUp": round((1 + ENV_UP) * c[-12:].sum() / (13 - (1 + ENV_UP))),
+        "preBuy": round(min((1 - ENV_DN) * c[-(ENV_N - 1):].sum() / (ENV_N - (1 - ENV_DN)), bbl[i])),
+        "preMid": round(c[-(ENV_N - 1):].sum() / (ENV_N - 1)),
+        "preUp": round((1 + ENV_UP) * c[-(ENV_N - 1):].sum() / (ENV_N - (1 + ENV_UP))),
         # 장중 자동 감시용: 최근 19일 종가 (오늘 현재가를 더해 Envelope·볼린저를 다시 계산)
         "c19": [round(x) for x in c[-19:]] if lists else None,
         # 실시간 조건검색용 기준값: '오늘 장' 직전까지의 데이터 (장중 스캔이면 오늘 봉을 뺌)
         "base": live_base(c, eb, dates, today),
-        # 중기(주봉)·장기(월봉) 신호 — 같은 설정값(13일·±8%)
+        # 중기(주봉)·장기(월봉) 신호 — 같은 설정값(14일·±8%)
         "w": tf_signal(d, "W-FRI"),
         "m": tf_signal(d, "ME"),
         "md": md,
-        "cx": [round(x) for x in c[max(0, kk - 54):kk + 1]] if (lists or near_any or over) else None,
+        "cx": [round(x) for x in c[max(0, kk - 129):kk + 1]] if (lists or near_any or over) else None,   # 60일선·MACD 계산용 130일
+        "dn": bool(down_arr(c)[-1]),                     # 하락 구간 (더 떨어질 가능성 큼)
         "hi60": round(float(h[max(0, kk - 59):kk + 1].max())),
         "pc": round(c[kk]),
         "ph": round(h[kk]), "pl": round(l[kk]),          # 전일 고가·저가 (오늘 갭상승·갭하락 판단)

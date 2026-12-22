@@ -67,7 +67,7 @@
   .ranges button { flex:1; height:36px; border-radius:10px; border:none; background:var(--card); color:var(--sub); font-size:14px; }
   .ranges button.on { background:#2a2f3a; color:var(--text); font-weight:700; }
   canvas#chart { touch-action: pan-y; }
-  canvas { display:block; width:calc(100% - 24px); height:290px; margin:10px 12px 0; }
+  canvas { display:block; width:calc(100% - 24px); height:350px; margin:10px 12px 0; }
   .legend { display:flex; gap:14px; font-size:12px; color:var(--sub); margin:6px 18px 0; }
   .legend i { display:inline-block; width:14px; height:2px; vertical-align:middle; margin-right:4px; }
   .card { background:var(--card); border-radius:16px; margin:12px; padding:14px 16px; }
@@ -248,8 +248,10 @@
     <li>앱을 새로 설치하면 키를 다시 넣어야 해요.</li></ul></div>
   <div class="card"><h3>2. 차트의 세 선</h3><ul>
     <li><b style="color:#3182f6">파랑선 (상단)</b> — 과열 구간. 기존 방식에서는 여기서 매도해요.</li>
-    <li><b>검정선 (중단)</b> — 평균 가격. 수익 우선·신호 우선 방식은 여기서 매도해요.</li>
+    <li><b>검정선 (중단)</b> — 14일 평균 가격. 수익 우선·신호 우선 방식은 여기서 매도해요.</li>
     <li><b style="color:#f04452">빨강선 (하단)</b> — 과하게 빠진 구간. 이 아래로 이탈한 뒤 다시 올라올 때 매수해요.</li>
+    <li><b style="color:#2fbf71">초록선</b> — 60일 이동평균선 (중기 추세).</li>
+    <li>차트 맨 아래 <b style="color:#f5c518">노란선</b>은 RSI(14)예요. <b>40 이하 = 매수 후보</b>(빨간 구역), <b>70 이상 = 매도 후보</b>(파란 구역). 목록에도 "RSI 35 매수 후보"처럼 표시돼요.</li>
     <li>회색 점선은 볼린저 밴드예요. 빨강선과 볼린저 하단을 <b>동시에</b> 이탈해야 매수 후보가 돼요.</li></ul></div>
   <div class="card"><h3>3. 매수 · 매도 규칙</h3><ul>
     <li><b>매수</b>: 빨강선 이탈 → 다음 날 <b>양봉 + 전일보다 상승</b>(상승 확인) → 그다음 날 시가에 매수.</li>
@@ -259,7 +261,9 @@
   <div class="card"><h3>4. 매매 방식 고르기 (단기 탭)</h3><ul>
     <li><b>수익 우선</b> — 코스피가 20일 동안 −5% 넘게 빠진 급락장에서, 60일 고점 대비 −25% 넘게 빠진 종목의 두 번째 바닥만 매수. 검증 승률 약 67%, 거래당 +1.9%. 신호가 드물고 급락장에 몰려요.</li>
     <li><b>신호 우선</b> — Envelope 10일·−10%, 첫 반등도 매수. 승률 약 65%, 거래당 +1.3%, 하루 약 8개.</li>
-    <li><b>기존</b> — 13일·−8%, 두 번째 바닥, 파랑선 매도. 승률 약 47~49%, 한 번에 크게 먹는 방식.</li>
+    <li><b>내 공식</b> — 직접 주신 TradingView 공식. 빨강선(14일 −8%) 아래 + RSI 40 이하 + 하락 구간 아님 → 매수, 파랑선 위 + RSI 70 이상 → 매도. 10년 검증: 승률 31%, 2021년 이후 거래당 −0.6%.</li>
+    <li><b>보라색 배경 = 하락 구간</b> (종가 &lt; 60일선 · 60일선 하락 · MACD 음수). "더 떨어질 가능성 큼" 표시가 시작일에 나와요.</li>
+    <li><b>기존</b> — 14일·−8%, 두 번째 바닥, 파랑선 매도. 승률 약 47~49%, 한 번에 크게 먹는 방식.</li>
     <li>검증 숫자는 2021년 이후 데이터 기준이에요. 과거 성적이 미래 수익을 보장하지는 않아요.</li></ul></div>
   <div class="card"><h3>5. 표시 뜻</h3><ul>
     <li><span class="tag strong">🔥 강력추천</span> 시장 급락장에서 크게 빠졌거나 거래량이 붙은 반등. 10년 검증에서 성적이 가장 좋았던 자리예요.</li>
@@ -501,7 +505,21 @@ const tagHtml = x => {
   const cl = hz === "D" && scan ? classify(x) : null, k = hz !== "D" ? hzKey[x.code] : cl ? cl.key : "";
   const A = cl && (cl.g || (cl.lc && cl.lc.g)), strongT = (hz === "D" ? A && A.strong && k === "buy" : hzStrong[x.code]) ? `<span class="tag strong">🔥 강력추천</span>` : "";
   const hzT = k === "buy" || k === "wait" || k === "sell" ? hzTags(x, hz === "D" ? k : classify(x).key) : "";
-  lastHzT = hzT;
+  // RSI(14): 확인된 한국투자증권 일봉(+현재가) → 없으면 스캔 종가(+현재가) → 없으면 스캔 값
+  let rv = NaN;
+  if (hz === "D") {
+    const vv = verified[x.code], pl = live[x.code];
+    if (vv && vv.bars) rv = rsiLast(withLive(vv.bars, pl ? pl.price : undefined));
+    else if (x.cx && pl && liveDay()) rv = rsiLast(x.cx.concat(pl.price));
+    else if (x.rsi != null) rv = x.rsi;
+  }
+  let dnow = false;
+  if (hz === "D") {
+    const vv = verified[x.code], pl = live[x.code];
+    const cc = vv && vv.bars ? withLive(vv.bars, pl ? pl.price : undefined) : x.cx && x.cx.length > 70 ? x.cx.concat(pl && liveDay() ? pl.price : []) : null;
+    if (cc) { const da = downArr(cc); dnow = da[da.length - 1]; } else dnow = !!x.dn;
+  }
+  lastHzT = hzT + rsiTag(rv) + (dnow ? `<span class="tag" style="background:rgba(156,39,176,.2);color:#d39bff">하락 구간 · 더 떨어질 가능성 큼</span>` : "");
   const xn = hz === "D" ? (MODES[mode].exit === "mid" ? "검정선" : "파랑선") : "파랑선";
   return strongT + (({ buy: `<span class="tag buy">상승 확인 매수</span>`, sell: `<span class="tag sell">${xn} 매도</span>`, wait: `<span class="tag near">빨강선 이탈</span>`, hold: `<span class="tag near">보유 구간</span>` })[k] || "") + gapT + downT;
 };
@@ -634,7 +652,7 @@ function renderTrade() {
   $("#trade-meta").style.display = adminOn ? "" : "none";
   $("#trade-meta").innerHTML = `${esc(scan.updated)} 스캔 · ${scan.scanned.toLocaleString()}종목 중 자동 선별${scanExDown ? " · 하락추세 제외" : ""}<br>`
     + (on ? `<span style="color:var(--up)">● 장중 자동 감시 중</span> · 1분마다 실시간 가격으로 다시 확인` : "장 마감 · 다음 장중에 실시간 자동 감시")
-    + ` · ${MODES[mode].name}: 검증(2021~) 승률 ${MODES[mode].test[0]}% · 거래당 +${MODES[mode].test[1]}%`;
+    + ` · ${MODES[mode].name}: 검증(2021~) 승률 ${MODES[mode].test[0]}% · 거래당 ${MODES[mode].test[1] >= 0 ? "+" : ""}${MODES[mode].test[1]}%`;
   const sec = (id, t, sub, arr, max) => `<div class="sec ${secOpen[id] ? "open" : ""}" data-sec="${id}">${t}<span>${sub} ${arr.length}</span><span class="arw">▾</span></div>`
     + (!secOpen[id] ? "" : arr.length ? arr.slice(0, max).map(([x, info]) => stockRow(x, info, live[x.code])).join("") : `<div class="empty" style="padding:12px">해당 종목 없음</div>`);
   const M = MODES[mode], xn = M.exit === "mid" ? "검정선" : "파랑선";
@@ -670,8 +688,9 @@ function renderHz() {
     : [3, 5, 10].map(n => `<button data-dtn="${n}" class="${dtN === n ? "on" : ""}">${n}분봉</button>`).join("");
   const E = hzCfg(hz), env = `Envelope ${E.n}·+${E.up}%·−${E.dn}%`;
   $("#hz-meta").innerHTML = ({ T: `스캘핑 · ${TICK_N}틱봉 기준 · ${env} · 관심·후보 종목 실시간 체결 수집`, m: `단타 · ${dtN}분봉 기준 · ${env} · 관심·후보 종목`,
-    D: `단기 · 일봉 · <b>${MODES[mode].name}</b> · ${({ p: "급락장에서 크게 빠진 종목의 두 번째 바닥 반등만 · 검정선 매도", s: "Envelope 10일·−10% · 첫 반등도 매수 · 검정선 매도", o: "두 번째 바닥 반등 · 파랑선 매도" })[mode]}`
-      + ` · 검증 승률 ${MODES[mode].test[0]}% · 거래당 +${MODES[mode].test[1]}% · 하루 약 ${MODES[mode].test[2]}개`
+    D: `단기 · 일봉 · <b>${MODES[mode].name}</b> · ${({ p: "급락장에서 크게 빠진 종목의 두 번째 바닥 반등만 · 검정선 매도", s: "Envelope 10일·−10% · 첫 반등도 매수 · 검정선 매도", o: "두 번째 바닥 반등 · 파랑선 매도", u: "빨강선 아래 + RSI 40 이하 + 하락 구간 아님 → 매수 · 파랑선 위 + RSI 70 이상 → 매도" })[mode]}`
+      + ` · 검증 승률 ${MODES[mode].test[0]}% · 거래당 ${MODES[mode].test[1] >= 0 ? "+" : ""}${MODES[mode].test[1]}% · 하루 약 ${MODES[mode].test[2]}개`
+      + (mode === "u" ? `<br><span style="color:#f5a524">10년 검증에서 이 공식은 2021년 이후 손실이었어요 (승률 28%). 참고용으로 보세요.</span>` : "")
       + (mode === "p" && scan && scan.mkt && scan.mkt.r20 != null ? `<br>지금 코스피 20일 ${(scan.mkt.r20 * 100).toFixed(1)}% → ${scan.mkt.r20 <= -0.05 ? `<b style="color:var(--up)">급락장 · 신호 가능</b>` : "급락장 아님 · 신호가 거의 안 나와요 (신호 우선 방식도 함께 보세요)"}` : ""), W: `중기 · 주봉 기준 · ${env}`, M: `장기 · 월봉 기준 · ${env}`,
     F: "수급 · 1분 거래량이 평소(20일 평균)의 몇 배로 몰리는지 실시간 감지" })[hz]
     + (hz === "T" || hz === "m" ? `<br><span style="color:#f5a524">${hz === "T" ? "스캘핑은" : "단타는"} 봉이 짧아 선 간격을 ±${E.dn}%로 좁혀 적용 (볼린저 하단 조건은 같음) · 백테스트 전 기준</span>` : "")
@@ -988,7 +1007,7 @@ function renderTrend() {
 }
 /* ---------- Envelope (기간·상승률·하락률 조정 가능) ---------- */
 const ENV_COL = { up: "#3182f6", mid: "#000000", dn: "#f04452" };   // 상단 파랑(매도) · 중단 검정(대기) · 하단 빨강(매수)
-let envCfg = Object.assign({ n: 13, up: 8, dn: 8, stop: 10 }, store.get("env_cfg_v4", {}));   // Envelope 13일 · 상단 +8% · 하단 −8%
+let envCfg = Object.assign({ n: 14, up: 8, dn: 8, stop: 10 }, store.get("env_cfg_v5", {}));   // Envelope 14일 · 상단 +8% · 하단 −8%
 // 제작자 설정 잠금 (PIN의 SHA-256 값만 저장 · 앱 재시작 시 다시 잠김)
 const ADMIN_HASH = "7ac25d5d84cae3dcc037c52a93dfe320fe83b2a6abe787451b4fc15aeba2c9e7";
 let adminOn = false, pinOpen = false, pinMsg = "";
@@ -1004,8 +1023,26 @@ async function tryPin() {
   if (adminOn) pinOpen = false;
   renderEnv();
 }
-let lines = Object.assign({ ma5: true, ma20: true, ma60: true, ma120: true, env: true, bb: true }, store.get("lines", {}));
-const MAS = [[5, "#f5a524"], [20, "#29b6f6"], [60, "#2fbf71"], [120, "#a1887f"]];   // 기본 이동평균선 (얇게)
+let lines = Object.assign({ ma5: false, ma20: false, ma60: true, ma120: false, env: true, bb: true, rsi: true }, store.get("lines_v2", {}));   // 이동평균은 60일선만
+const MAS = [[60, "#ff9f43"]];   // 이동평균선: 60일선만 (주황)
+// 하락 구간 = 종가 < 60일선 · 60일선 하락 중 · MACD(12,26) < 0  → "더 떨어질 가능성 큼"
+function emaArr(c, k) { const a = 2 / (k + 1), out = new Array(c.length); let e = c[0]; for (let i = 0; i < c.length; i++) { e = i ? a * c[i] + (1 - a) * e : c[0]; out[i] = e; } return out; }
+function downArr(c) {
+  const m60 = rollMean(c, 60), e12 = emaArr(c, 12), e26 = emaArr(c, 26);
+  return c.map((v, i) => i > 60 && v < m60[i] && m60[i] < m60[i - 1] && e12[i] - e26[i] < 0);
+}
+/* RSI(14, Wilder) — 40 이하 매수 후보 · 70 이상 매도 후보 */
+const RSI_N = 14, RSI_BUY = 40, RSI_SELL = 70;
+function rsiArr(c, n = RSI_N) {
+  const out = new Array(c.length).fill(NaN); if (c.length <= n) return out;
+  let up = 0, dn = 0;
+  for (let i = 1; i <= n; i++) { const d = c[i] - c[i - 1]; d > 0 ? up += d : dn -= d; }
+  up /= n; dn /= n; out[n] = dn === 0 ? 100 : 100 - 100 / (1 + up / dn);
+  for (let i = n + 1; i < c.length; i++) { const d = c[i] - c[i - 1]; up = (up * (n - 1) + Math.max(d, 0)) / n; dn = (dn * (n - 1) + Math.max(-d, 0)) / n; out[i] = dn === 0 ? 100 : 100 - 100 / (1 + up / dn); }
+  return out;
+}
+const rsiLast = c => { const r = rsiArr(c); return r[r.length - 1]; };
+const rsiTag = r => !Number.isFinite(r) ? "" : r <= RSI_BUY ? `<span class="tag buy">RSI ${r.toFixed(0)} 매수 후보</span>` : r >= RSI_SELL ? `<span class="tag sell">RSI ${r.toFixed(0)} 매도 후보</span>` : "";
 const SIG = { buy: "매수", sell: "매도", hold: "대기" };
 // 전 종목 10년 백테스트 결과 (Envelope 13/8% 기준, results/combos_report.md)
 const BT = { 10: [49.1, 2.56] };   // 빨강선 −8%·볼린저 하단 두 번째 바닥 반등 매수 → 파랑선 매도, 손절 −10% (results/envfinal_report.md)
@@ -1030,15 +1067,16 @@ const BB_N = 20, BB_K = 2, WATCH_PCT = 3;
    s 신호 우선: 10·−10% + 볼린저 하단 · 첫 반등도 매수 → 검정선(10일선) 매도
    o 기존     : 13·−8% + 볼린저 하단 · 두 번째 바닥 반등 → 파랑선 매도 */
 const MODES = {
-  p: { name: "수익 우선", n: 13, dn: 8, up: 8, sec: true, exit: "mid", mkt: true, dd: true, test: [67.1, 1.90, 2.6] },
+  p: { name: "수익 우선", n: 14, dn: 8, up: 8, sec: true, exit: "mid", mkt: true, dd: true, test: [67.1, 1.90, 2.6] },
   s: { name: "신호 우선", n: 10, dn: 10, up: 8, sec: false, exit: "mid", mkt: false, dd: false, test: [65.1, 1.32, 8.3] },
   o: { name: "기존", sec: true, exit: "up", mkt: false, dd: false, test: [46.9, 1.11, 6.7] },
+  u: { name: "내 공식", n: 14, dn: 8, up: 8, rule: "u", exit: "rsi", test: [28.2, -0.61, 7.0] },   // myrule_report: 검증 기간 손실   // Envelope 14 ±8% · RSI ≤40 · 하락 구간 제외 → 상단 + RSI ≥70 매도
 };
 /* 실제 체결 검증 (backtest/pricecheck.py, 전 종목 10년) — 예상가를 실제 중간값에 맞춤
    buy: 실제 매수가 ÷ 이탈일 종가 (반등 확인 뒤 다음 날 시가라 보통 +3~4% 위에서 사짐)
    tgt: 실제 매도가 ÷ 반등일 매도선 (보유 중 매도선이 내려와 보통 3~5% 아래에서 팔림)
    hit: 목표(매도선) 도달 비율, 나머지는 손절·기간 만료 */
-const CAL = { p: { buy: 1.039, tgt: 0.950, hit: 75 }, s: { buy: 1.038, tgt: 0.959, hit: 78 }, o: { buy: 1.034, tgt: 0.969, hit: 44 } };
+const CAL = { p: { buy: 1.039, tgt: 0.950, hit: 75 }, s: { buy: 1.038, tgt: 0.959, hit: 78 }, o: { buy: 1.034, tgt: 0.969, hit: 44 }, u: { buy: 1.0, tgt: 1.0, hit: 31 } };
 let mode = store.get("mode", "p"); if (!MODES[mode]) mode = "p";
 const modeCfg = (k = mode) => Object.assign({}, envCfg, MODES[k]);
 let KOSPI = {};
@@ -1085,9 +1123,11 @@ function comboAnalyze(bars, price, ec) {
     const avgV = k >= 10 ? va / k : E.vol20 || 0, vv = i === n - 1 && E.vol != null ? E.vol : vs[i];
     return c[i] <= hi * 0.75 || (avgV > 0 && vv >= avgV);
   };
-  const entry = c.map((v, i) => bounceRaw[i] && okSec(i) && mktOk(i) && ddOk(i));
-  const exitLine = E.exit === "mid" ? m : up, exitName = E.exit === "mid" ? `검정선(${E.n}일선)` : "파랑선";
-  const exitc = c.map((v, i) => v >= exitLine[i]);                    // 매도선 도달 = 매도
+  const down = downArr(c), rs = rsiArr(c), U = E.rule === "u";
+  const entry = U ? c.map((v, i) => v < lo[i] && rs[i] <= RSI_BUY && !down[i])                // 내 공식: 빨강선 아래 · RSI ≤ 40 · 하락 구간 아님
+    : c.map((v, i) => bounceRaw[i] && okSec(i) && mktOk(i) && ddOk(i));
+  const exitLine = E.exit === "mid" ? m : up, exitName = U ? `파랑선 + RSI ${RSI_SELL}` : E.exit === "mid" ? `검정선(${E.n}일선)` : "파랑선";
+  const exitc = U ? c.map((v, i) => v > up[i] && rs[i] >= RSI_SELL) : c.map((v, i) => v >= exitLine[i]);   // 매도선 도달 = 매도
   const stop = E.stop;
   let trades = [], open = null, pending = false, exitNow = null, i = Math.max(E.n, BB_N);
   while (i < n) {
@@ -1107,13 +1147,15 @@ function comboAnalyze(bars, price, ec) {
   const L = n - 1, px = c[L], dist = (px / lo[L] - 1) * 100, dMid = (px / m[L] - 1) * 100;
   let key, why;
   const tgt = `목표 = ${exitName} ${won(exitLine[L])}원`;
-  if (pending) { key = "buy"; why = `빨강선 아래로 내려갔다가 오늘 양봉으로 올라왔어요${E.sec === false ? "" : " (두 번째 바닥 반등)"}${E.mkt ? " · 시장 급락장" : ""}. 다음 날 시가 매수 신호 · ${tgt}`; }
+  if (U && !pending && !exitNow && !open && px < lo[L] && rs[L] <= RSI_BUY && down[L]) { key = "hold"; why = `빨강선 아래 · RSI ${rs[L].toFixed(0)}이지만 <b style="color:#b388ff">하락 구간</b>이에요 (60일선 아래 · 60일선 하락 · MACD 음수). 더 떨어질 가능성이 커서 매수하지 않아요.`; }
+  else if (U && pending) { key = "buy"; why = `빨강선 ${won(lo[L])} 아래 · RSI ${rs[L].toFixed(0)} (40 이하) · 하락 구간 아님 → 매수 신호. 매도 = 파랑선 위 + RSI 70 이상`; }
+  else if (pending) { key = "buy"; why = `빨강선 아래로 내려갔다가 오늘 양봉으로 올라왔어요${E.sec === false ? "" : " (두 번째 바닥 반등)"}${E.mkt ? " · 시장 급락장" : ""}. 다음 날 시가 매수 신호 · ${tgt}`; }
   else if (exitNow) {
     key = "sell";
     why = exitNow.reason === "target" ? `${exitName}에 도달했어요. 매수가 ${won(exitNow.px)} 대비 ${((px / exitNow.px - 1) * 100).toFixed(1)}% · 매도 신호`
       : exitNow.reason === "stop" ? `손절가(-${stop}%)에 도달했어요. 손절 매도 신호입니다.` : "매수 후 60거래일이 지나 기간 만료 매도입니다.";
   }
-  else if (open) { key = "hold"; why = `${bars[open.e].d.slice(4, 6)}/${bars[open.e].d.slice(6)} 신호로 매수 후 보유 구간 (${won(open.px)}원, ${((px / open.px - 1) * 100).toFixed(1)}%). ${tgt}${stop ? `, 손절 ${won(open.px * (1 - stop / 100))}원` : ""}`; }
+  else if (open) { key = "hold"; why = `${(bars[open.e].d || "").slice(4, 6)}/${(bars[open.e].d || "").slice(6)} 신호로 매수 후 보유 구간 (${won(open.px)}원, ${((px / open.px - 1) * 100).toFixed(1)}%). ${tgt}${stop ? `, 손절 ${won(open.px * (1 - stop / 100))}원` : ""}`; }
   else if (bounceRaw[L] && okSec(L)) { key = "hold"; why = `반등했지만 ${!mktOk(L) ? "시장이 급락장(코스피 20일 −5%↓)이 아니라" : "60일 고점 대비 하락폭(−25%)이 작아"} 이 방식에서는 매수하지 않아요.`; }
   else if (bounceRaw[L]) { key = "hold"; why = "첫 이탈 후 반등이에요. 첫 반등은 다시 떨어지는 경우가 많아, 한 번 더 이탈한 뒤(두 번째 바닥) 올라올 때 매수 신호가 나요."; }
   else if (eb[L]) { key = "hold"; why = E.sec === false || earlier(L + 1) ? "빨강선 이탈 중. 다음 거래일에 양봉으로 올라오면 매수 신호가 나요." : "빨강선 첫 이탈이에요. 하락이 이어질 수 있어 아직 사지 않아요. 반등 후 한 번 더 이탈하는 두 번째 바닥을 기다려요."; }
@@ -1126,7 +1168,7 @@ function comboAnalyze(bars, price, ec) {
   const wins = trades.filter(t => t.r > 0).length;
   const strong = !!pending && strongAt(L);
   if (strong) why = "🔥 강력추천 — 시장 급락장에서 크게 빠진 뒤 반등 (10년 검증에서 가장 성적이 좋은 자리). " + why;
-  return { key, label: SIG[key], why, strong, u: up[L], m: m[L], d: lo[L], b: bbLo[L], x: exitLine[L], exitName, px, dist, trades, open, pending, exitNow, bbLo, bbUp, peaks, ebLast: eb[L], peakNow: false,
+  return { key, label: SIG[key], why, strong, down, downNow: down[L], rsi: rs[L], u: up[L], m: m[L], d: lo[L], b: bbLo[L], x: exitLine[L], exitName, px, dist, trades, open, pending, exitNow, bbLo, bbUp, peaks, ebLast: U ? px < lo[L] : eb[L], peakNow: false,
     hist: trades.length ? { n: trades.length, win: wins / trades.length * 100, avg: trades.reduce((a, t) => a + t.r, 0) / trades.length * 100 } : null };
 }
 // 아직 안 메운 갭 (최근 120거래일, 크기 2% 이상) - 위쪽 하락갭 = 메움 목표, 아래쪽 상승갭 = 되돌림 위험
@@ -1200,7 +1242,7 @@ function renderPred() {
     <div class="sub" style="margin-top:6px;font-size:12px">예상 가격은 "이 가격에 오면 신호가 나는 자리"를 계산한 값이에요. 실제로 그 가격까지 움직인다는 보장은 아닙니다.</div>`;
 }
 function renderLegend() {
-  const items = [["price", "캔들", "#eceef2"], ...MAS.map(([p, c]) => ["ma" + p, p + "일", c])];   // Envelope·볼린저·갭 범례는 숨김
+  const items = [["price", "캔들", "#eceef2"], ...MAS.map(([p, c]) => ["ma" + p, p + "일선", c]), ["rsi", "RSI", "#f5c518"]];   // Envelope·볼린저·갭 범례는 숨김
   $("#legend").innerHTML = items.map(([k, t, c]) => k === "price" || k === "gapnote"
     ? `<span><i style="background:${c}"></i>${t}</span>`
     : `<button data-line="${k}" class="${lines[k] ? "" : "off"}"><i style="background:${c}"></i>${t}</button>`).join("");
@@ -1220,6 +1262,7 @@ function horizonHtml(gD) {
     + one("단기 · 일봉", gD, "-") + one("중기 · 주봉", gW, W ? "자료 부족" : "확인 중…") + one("장기 · 월봉", gM, M ? "자료 부족" : "확인 중…") + `</div>`;
 }
 function renderEnv() {
+  if (cur && cur.bars) cur.rsi = rsiLast(withLive(cur.bars, cur.live && cur.live.price));
   renderPred();
   const fields = [["n", "Envelope 기간", 1, 200], ["up", "상승률(%)", 0.5, 50], ["dn", "하락률(%)", 0.5, 50]];
   let body = "";
@@ -1230,7 +1273,7 @@ function renderEnv() {
     $("#d-bands").innerHTML = `<div><span>파랑(매도)</span><b style="color:#5aa0ff">${won(g.u)}</b></div><div><span>검정(대기)</span><b style="color:var(--text)">${won(g.m)}</b></div><div><span>빨강(매수)</span><b style="color:#ff6b78">${won(g.d)}</b></div>`;
     $("#d-sigbox").innerHTML = `<div class="sb-h">매매 신호<span class="sig ${g.key}">${g.label}</span>${g.strong ? `<span class="tag strong" style="margin-left:6px">🔥 강력추천</span>` : ""}</div>
       <div class="sb-why">${esc(g.why)}</div>
-      <div class="sb-row"><span>하단</span><b>${won(g.d)}</b></div><div class="sb-row"><span>현재가</span><b>${won(g.px)}</b></div>
+      <div class="sb-row"><span>하단</span><b>${won(g.d)}</b></div>${g.downNow ? `<div class="sb-row"><span style="color:#d39bff">하락 구간</span><b style="color:#d39bff">더 떨어질 가능성 큼</b></div>` : ""}<div class="sb-row"><span>RSI(14)</span><b style="color:${cur.rsi <= RSI_BUY ? "var(--up)" : cur.rsi >= RSI_SELL ? "#7fb0ff" : "var(--text)"}">${Number.isFinite(cur.rsi) ? cur.rsi.toFixed(0) : "-"}${cur.rsi <= RSI_BUY ? " 매수 후보" : cur.rsi >= RSI_SELL ? " 매도 후보" : ""}</b></div><div class="sb-row"><span>현재가</span><b>${won(g.px)}</b></div>
       ${horizonHtml(g)}${gapCompact()}<button class="sb-lock" data-pin="${adminOn ? "lock" : "open"}">${adminOn ? "🔓 잠그기" : "🔒 제작자 설정"}</button>`;
     body = "";
     $("#d-sig").innerHTML = `<span class="sig sigbig ${g.key}">${g.label}</span>`;
@@ -1257,7 +1300,7 @@ function renderEnv() {
 function setEnv(k, v) {
   const lim = { n: [1, 200, 1], up: [0.5, 50, 0.5], dn: [0.5, 50, 0.5] }[k];
   v = Math.round(Math.min(lim[1], Math.max(lim[0], +v || lim[0])) / lim[2]) * lim[2];
-  envCfg[k] = k === "n" ? Math.round(v) : +v.toFixed(1); store.set("env_cfg_v4", envCfg);
+  envCfg[k] = k === "n" ? Math.round(v) : +v.toFixed(1); store.set("env_cfg_v5", envCfg);
   renderEnv(); renderLegend(); drawChart();
 }
 document.addEventListener("click", e => {
@@ -1272,9 +1315,9 @@ document.addEventListener("click", e => {
     renderEnv(); if (pinOpen) setTimeout(() => $("#d-env").scrollIntoView({ behavior: "smooth", block: "center" }), 60); return;
   }
   const sp = e.target.closest("[data-stop]");
-  if (sp) { envCfg.stop = +sp.dataset.stop; store.set("env_cfg_v4", envCfg); renderEnv(); drawChart(); return; }
+  if (sp) { envCfg.stop = +sp.dataset.stop; store.set("env_cfg_v5", envCfg); renderEnv(); drawChart(); return; }
   const ln = e.target.closest("[data-line]");
-  if (ln) { lines[ln.dataset.line] = !lines[ln.dataset.line]; store.set("lines", lines); renderLegend(); drawChart(); }
+  if (ln) { lines[ln.dataset.line] = !lines[ln.dataset.line]; store.set("lines_v2", lines); renderLegend(); drawChart(); }
 });
 document.addEventListener("keydown", e => { if (e.target.id === "pin" && e.key === "Enter") tryPin(); });
 document.addEventListener("change", e => { const t = e.target.closest("[data-env-in]"); if (t) setEnv(t.dataset.envIn, t.value); });
@@ -1380,7 +1423,8 @@ function drawChart() {
   const vals = vis.flatMap(b => [b.h, b.l]).concat(tf === "D" || tf === "W" || tf === "M" || tf === "m" ? series.filter((_, k) => shown[k]).flat() : []).filter(Number.isFinite);
   const lo0 = Math.min(...vals), hi0 = Math.max(...vals), rg = (hi0 - lo0) || hi0 * 0.02 || 1;
   const lo = lo0 - rg * 0.12, hi = hi0 + rg * 0.10, pad = 0;                // 아래위 여백 (매수·매도 글자 자리)
-  const VH = 56, L = 0, R = W - 52, T = 8, B = H - 22 - VH - 6, VT = B + 24, VB = H - 2;   // 아래: 거래량 영역
+  const RH = lines.rsi === false ? 0 : 56;                                  // 맨 아래: RSI 영역
+  const VH = 56, L = 0, R = W - 52, T = 8, B = H - 22 - VH - 6 - (RH ? RH + 8 : 0), VT = B + 24, VB = VT + VH + 2, RT = VB + 8, RB = H - 2;   // 아래: 거래량 · RSI
   const X = i => L + (i + 0.5) / n * (R - L), Y = val => B - (val - lo) / (hi - lo) * (B - T);
   cur.view = { n, N, v, s, plotW: R - L, L, R, T, B, VB, X, inv: y => lo + (B - y) / (B - T) * (hi - lo), bars };
   g.strokeStyle = "#262a33"; g.fillStyle = "#8b92a1"; g.font = "11px sans-serif"; g.lineWidth = 1; g.textAlign = "left";
@@ -1397,6 +1441,17 @@ function drawChart() {
       g.fillStyle = col[0]; g.fillRect(x0, ya, R - x0, Math.max(2, yb - ya));
       g.strokeStyle = col[1]; g.lineWidth = 1; g.setLineDash([3, 3]); g.strokeRect(x0, ya, R - x0, Math.max(2, yb - ya)); g.setLineDash([]); };
     G.above.forEach(gp => box(gp, ["rgba(245,165,36,.25)", "#f5a524"])); G.below.forEach(gp => box(gp, ["rgba(127,176,255,.18)", "#7fb0ff"])); }
+  // 하락 구간 (보라 배경) — 종가 < 60일선 · 60일선 하락 · MACD < 0 → 더 떨어질 가능성 큼
+  if (tf !== "m") {
+    const dA = downArr(all).slice(s, s + v), cw = (R - L) / n;
+    g.fillStyle = "rgba(156,39,176,.16)";
+    dA.forEach((d, i) => { if (d) g.fillRect(X(i) - cw / 2, T, cw + 0.5, B - T); });
+    g.font = "bold 10px sans-serif"; g.textAlign = "left";
+    let lastX = -999;                                       // 겹치지 않게: 가장 최근 시작부터 왼쪽으로
+    const starts = dA.map((d, i) => d && i > 0 && !dA[i - 1] ? i : -1).filter(i => i >= 0).reverse();
+    for (const i of starts) { const tx = Math.min(X(i), R - 110); if (lastX !== -999 && tx > lastX - 112) continue; lastX = tx;
+      g.fillStyle = "#9c27b0"; g.fillRect(tx - 2, T + 2, 104, 15); g.fillStyle = "#fff"; g.fillText("더 떨어질 가능성 큼", tx + 2, T + 13); }
+  }
   g.save(); g.beginPath(); g.rect(L, T, R - L, B - T); g.clip();
   const maFull = MAS.map(([p]) => rollMean(all, p));
   g.globalAlpha = 0.85; MAS.forEach(([p, col], k) => { if (lines["ma" + p]) line(maFull[k].slice(s, s + v), col, 0.9); }); g.globalAlpha = 1;
@@ -1417,6 +1472,19 @@ function drawChart() {
     vis.forEach((b, i) => { const hgt = (b.v || 0) / mv * (VB - VT - 4); g.fillStyle = b.c >= b.o ? "rgba(240,68,82,.75)" : "rgba(49,130,246,.75)"; g.fillRect(X(i) - bw / 2, VB - hgt, bw, hgt); });
     const fv = mv >= 1e8 ? `${(mv / 1e8).toFixed(1)}억` : mv >= 1e4 ? `${won(mv / 1e4)}만` : won(mv);
     g.fillStyle = "#8b92a1"; g.font = "10px sans-serif"; g.textAlign = "left"; g.fillText(fv, R + 6, VT + 8); g.fillText("거래량", R + 6, VB - 2); }
+  // RSI(14) — 40 이하 매수 후보(빨강 구역) · 70 이상 매도 후보(파랑 구역)
+  if (RH) {
+    const ra = rsiArr(all).slice(s, s + v), RY = r => RB - r / 100 * (RB - RT);
+    g.fillStyle = "rgba(240,68,82,.10)"; g.fillRect(L, RY(RSI_BUY), R - L, RY(0) - RY(RSI_BUY));
+    g.fillStyle = "rgba(49,130,246,.10)"; g.fillRect(L, RY(100), R - L, RY(RSI_SELL) - RY(100));
+    g.strokeStyle = "#262a33"; g.lineWidth = 1; g.beginPath(); g.moveTo(L, RT - 2); g.lineTo(R, RT - 2); g.stroke();
+    g.setLineDash([3, 3]); [[RSI_BUY, "#f04452"], [RSI_SELL, "#3182f6"]].forEach(([lv, col]) => { g.strokeStyle = col; g.beginPath(); g.moveTo(L, RY(lv)); g.lineTo(R, RY(lv)); g.stroke(); }); g.setLineDash([]);
+    g.strokeStyle = "#f5c518"; g.lineWidth = 1.3; g.beginPath(); let st = false;
+    ra.forEach((r, i) => { if (!Number.isFinite(r)) return; const y = RY(r); st ? g.lineTo(X(i), y) : g.moveTo(X(i), y); st = true; }); g.stroke();
+    const last = ra.filter(Number.isFinite).pop();
+    g.fillStyle = "#8b92a1"; g.font = "10px sans-serif"; g.textAlign = "left";
+    g.fillText(`RSI ${Number.isFinite(last) ? last.toFixed(0) : "-"}`, R + 6, RT + 9); g.fillText(String(RSI_SELL), R + 6, RY(RSI_SELL) + 3); g.fillText(String(RSI_BUY), R + 6, RY(RSI_BUY) + 3);
+  }
   // 캔들: 양봉(종가≥시가) 빨강, 음봉 파랑
   const cw = Math.max(1, (R - L) / n * 0.68);
   vis.forEach((b, i) => {
