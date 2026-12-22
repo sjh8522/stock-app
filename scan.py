@@ -97,6 +97,50 @@ def tf_signal(d, rule):
     return {"k": k, "dist": round((c[i] / lo[i] - 1) * 100, 1), "lower": round(lo[i]), "mid": round(m[i]), "upper": round(up[i])}
 
 
+# 매매 방식 3가지 (backtest/optimize.py 검증, 2021~ 검증 기간 기준)
+#  p 수익 우선: 13·−8% + 볼린저 하단 · 두 번째 바닥 반등 · 코스피 20일 −5% 이상 급락 중 · 60일 고점 대비 −25% 이상 하락 → 13일선 매도
+#  s 신호 우선: 10·−10% + 볼린저 하단 · 첫 반등도 매수 → 10일선 매도
+#  o 기존     : 13·−8% + 볼린저 하단 · 두 번째 바닥 반등 → 파랑선(+8%) 매도
+MODES = {"p": dict(n=13, dn=0.08, up=0.08, sec=True, exit="mid", mkt=True, dd=True),
+         "s": dict(n=10, dn=0.10, up=0.08, sec=False, exit="mid", mkt=False, dd=False),
+         "o": dict(n=13, dn=0.08, up=0.08, sec=True, exit="up", mkt=False, dd=False)}
+MR = {}   # 코스피 20일 수익률 {YYYY-MM-DD: r20}
+
+
+def mode_state(o, h, c, dates, cfg):
+    """한 방식의 현재 상태: buy(오늘 신호) / sell(신호로 산 뒤 오늘 매도 조건) / hold(보유 구간) / wait(이탈 중) / near / None"""
+    n = len(c); m = sma(c, cfg["n"]); ma = sma(c, 20); sd = pd.Series(c).rolling(20).std().to_numpy()
+    lo, up = m * (1 - cfg["dn"]), m * (1 + cfg["up"])
+    with np.errstate(invalid="ignore"):
+        eb = (c <= lo) & (c <= ma - 2 * sd)
+        prevc = np.concatenate([[np.nan], c[:-1]])
+        ent = np.concatenate([[False], eb[:-1]]) & (c > prevc) & (c > o)
+        if cfg["sec"]:
+            ent &= (pd.Series(eb.astype(float)).shift(3).rolling(28).sum() >= 1).to_numpy()
+        if cfg["mkt"]:
+            mr = np.array([MR.get(str(x.date()), np.nan) for x in dates], float)
+            ent &= mr <= -0.05
+        if cfg["dd"]:
+            ent &= c <= pd.Series(h).rolling(60, min_periods=1).max().to_numpy() * 0.75
+        ex = (c >= np.nan_to_num(m, nan=1e18)) if cfg["exit"] == "mid" else (c >= np.nan_to_num(up, nan=1e18))
+    i, last, state = max(n - 200, 30), n - 1, None
+    while i <= last:
+        if not ent[i]: i += 1; continue
+        if i == last: state = ("buy", None); break
+        e = i + 1; px = o[e]; j = e
+        while j <= last:
+            if ex[j] or c[j] <= px * (1 - STOP) or j - e + 1 >= 60: break
+            j += 1
+        if j > last: state = ("hold", (px, last - e + 1)); break
+        if j == last: state = ("sell", (px, last - e + 1)); break
+        i = j + 1
+    dist = (c[last] / lo[last] - 1) * 100
+    k = state[0] if state else ("wait" if eb[last] else "near" if dist <= NEAR_PCT * 100 else None)
+    r = {"k": k, "dist": round(float(dist), 1), "lo": round(lo[last]), "mid": round(m[last]), "up": round(up[last])}
+    if state and state[1]: r["px"], r["held"] = round(state[1][0]), int(state[1][1])
+    return r
+
+
 def live_base(c, eb, dates, today):
     k = len(c) - 1
     if today and str(dates[k].date()) == today:
@@ -155,14 +199,20 @@ def scan_one(code, name, market, d, today=None):
         gap_dn = {"date": str(dates[g["k"]].date()), "bottom": round(g["bottom"]), "top": round(g["top"]),
                   "dist": round((g["top"] / c[i] - 1) * 100, 1)}
 
+    # 방식별 현재 상태
+    md = {k: mode_state(o, h, c, dates, cfg) for k, cfg in MODES.items()}
+    ks = [x["k"] for x in md.values()]
     # 하락추세 종목도 담고 down 표시만 함 → 앱에서 '하락추세 제외' 켜고 끄기
     lists = []
-    if over:
+    if "sell" in ks:
         lists.append("sell")
-    if bounce_today:                      # 두 번째 바닥 상승 확인 = 매수
+    if "buy" in ks:
         lists.append("buy")
-    elif signal_today or dist_lower <= NEAR_PCT * 100:
+    elif any(k in ("wait", "near", "hold") for k in ks):
         lists.append("near")
+    # 장중 실시간 계산용: 오늘 장 직전까지 종가 55일 + 60일 고가
+    kk = len(c) - 1 if not (today and str(dates[-1].date()) == today) else len(c) - 2
+    near_any = min(x["dist"] for x in md.values()) <= 15
     if gap_up:
         lists.append("gap")
     # 조건 검색용으로 유동성 있는 전 종목을 담음 (lists 가 비어 있어도 포함)
@@ -187,6 +237,12 @@ def scan_one(code, name, market, d, today=None):
         # 중기(주봉)·장기(월봉) 신호 — 같은 설정값(13일·±8%)
         "w": tf_signal(d, "W-FRI"),
         "m": tf_signal(d, "ME"),
+        "md": md,
+        "cx": [round(x) for x in c[max(0, kk - 54):kk + 1]] if (lists or near_any or over) else None,
+        "hi60": round(float(h[max(0, kk - 59):kk + 1].max())),
+        "pc": round(c[kk]),
+        "ph": round(h[kk]), "pl": round(l[kk]),          # 전일 고가·저가 (오늘 갭상승·갭하락 판단)
+        "gapToday": ("up" if o[i] > h[i - 1] else "down" if o[i] < l[i - 1] else None) if not (today and str(dates[-1].date()) == today) else None,
     }
 
 
@@ -203,6 +259,11 @@ def main():
         lst = lst[~lst["Name"].astype(str).str.contains("스팩|제\\d+호") & lst[col].astype(str).str.endswith("0")]
         mk = {str(r[col]).zfill(6): ("KOSDAQ" if str(r["Market"]).startswith("KOSDAQ") else "KOSPI", r["Name"]) for _, r in lst.iterrows()}
         bt.START_DATA = (datetime.now(KST) - timedelta(days=2300)).strftime("%Y-%m-%d")   # 월봉 신호용 약 6년
+        try:
+            ks = fdr.DataReader("KS11", bt.START_DATA)["Close"]
+            MR.update({str(dt.date()): float(v) for dt, v in (ks / ks.shift(20) - 1).dropna().items()})
+        except Exception as e:
+            print("코스피 지수 실패", e)
         with ThreadPoolExecutor(8) as ex:
             got = list(ex.map(bt.download, [(k, v[1]) for k, v in mk.items()]))
         data = [(c, n, mk[c][0], d) for c, n, d in got]
@@ -222,6 +283,9 @@ def main():
     counts = {k: sum(k in r["lists"] for r in rows) for k in ("buy", "near", "gap", "sell")}
     out = {"updated": datetime.now(KST).strftime("%Y-%m-%d %H:%M"), "dataDate": data_date, "intraday": intraday, "scanned": scanned, "demo": demo,
            "trendFilter": TREND_FILTER, "counts": counts, "stocks": rows,
+           "mkt": {"r20": round(MR[max(MR)], 4) if MR else None, "date": max(MR) if MR else None},
+           "kospi": {k.replace("-", ""): round(v, 4) for k, v in sorted(MR.items())[-400:]},
+           "modeCounts": {m: {k: sum(1 for r in rows if r["md"][m]["k"] == k) for k in ("buy", "sell", "hold", "wait", "near")} for m in MODES},
            # 전 종목 10년 백테스트 (results/filters_report.md)
            "stats": {"env_win": 49.1, "env_avg": 2.56, "bb_win": 46.2, "bb_avg": 1.22, "bounce_win": 63.2, "bounce_avg": 1.43, "gapfill_20d": 62.7, "gapfill_60d": 76.5}}
     OUT.parent.mkdir(exist_ok=True)
