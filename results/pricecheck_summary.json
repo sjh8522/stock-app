@@ -1,0 +1,32 @@
+{
+ "p": {
+  "n": 6943,
+  "buy_vs_wait_close": 1.0387453874538746,
+  "buy_vs_bounce_close": 1.0,
+  "sell_vs_line_bounce": 0.9197687861271676,
+  "sell_vs_line_wait": 0.9036509230614592,
+  "target_rate": 0.753564741466225,
+  "stop_rate": 0.24643525853377501,
+  "sell_target_only": 0.9502658528331116
+ },
+ "s": {
+  "n": 22422,
+  "buy_vs_wait_close": 1.0377358490566038,
+  "buy_vs_bounce_close": 1.0,
+  "sell_vs_line_bounce": 0.9402294426323873,
+  "sell_vs_line_wait": 0.9235513512563674,
+  "target_rate": 0.7763357416822764,
+  "stop_rate": 0.22335206493622337,
+  "sell_target_only": 0.9593729300066239
+ },
+ "o": {
+  "n": 17978,
+  "buy_vs_wait_close": 1.034279067333237,
+  "buy_vs_bounce_close": 1.0,
+  "sell_vs_line_bounce": 0.8157495568030273,
+  "sell_vs_line_wait": 0.8017854641842225,
+  "target_rate": 0.44126154188452554,
+  "stop_rate": 0.47446879519412616,
+  "sell_target_only": 0.969131672016817
+ }
+}
