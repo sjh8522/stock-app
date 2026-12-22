@@ -10,6 +10,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import backtest as bt
 
 VAR = {
+    "env_near_to_up": "Envelope(13,±8%) 하단 근처(1%)·이탈 매수 → 상단 매도",
+    "env_near_to_mid": "Envelope 하단 근처·이탈 매수 → 중단(13일선) 매도",
     "bb_lo_to_up":      "하단 이탈 매수 → 상단 도달 매도",
     "bb_lo_to_mid":     "하단 이탈 매수 → 중심선(20일선) 매도",
     "bb_lo_to_up_nodown": "하단 이탈 매수 → 상단 매도 (신저가권 제외)",
@@ -35,6 +37,9 @@ def analyze(args):
         brk = c <= np.nan_to_num(lo, nan=-1)
         ex_up = c >= np.nan_to_num(up, nan=1e18)
         ex_mid = c >= np.nan_to_num(ma20, nan=1e18)
+        env_buy = c <= np.nan_to_num(m13, nan=-1) * 0.92 * 1.01
+        out["env_near_to_up"] = bt.simulate(o, c, env_buy, c >= np.nan_to_num(m13, nan=1e18) * 1.08, ok, years, start, max_hold=60, stop_pct=0.10)
+        out["env_near_to_mid"] = bt.simulate(o, c, env_buy, c >= np.nan_to_num(m13, nan=1e18), ok, years, start, max_hold=60, stop_pct=0.10)
         out["bb_lo_to_up"] = bt.simulate(o, c, brk, ex_up, ok, years, start, max_hold=60, stop_pct=0.10)
         out["bb_lo_to_mid"] = bt.simulate(o, c, brk, ex_mid, ok, years, start, max_hold=60, stop_pct=0.10)
         out["bb_lo_to_up_nodown"] = bt.simulate(o, c, brk & (c > lo252 * 1.15), ex_up, ok, years, start, max_hold=60, stop_pct=0.10)
