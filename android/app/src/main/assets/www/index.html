@@ -582,16 +582,19 @@ async function monitorTick() {               // 장중 1분마다 후보 종목 
    모두 같은 설정값(Envelope 13·+8%·−8% + 볼린저 하단, 두 번째 바닥 상승 확인 매수 · 파랑선 매도)을 각 봉에 적용 */
 const HZ = [["T", "스캘핑"], ["m", "단타"], ["D", "단기"], ["W", "중기"], ["M", "장기"], ["F", "수급"]];
 let hz = store.get("hz", "D"), dtN = store.get("dt_n", 5);
+// 기준별 Envelope 설정: 단기·중기·장기 = 기본 설정(13·±8%), 단타·스캘핑은 봉이 짧아 선 간격을 좁힘
+const HZ_CFG = Object.assign({ m: { n: 13, up: 1.5, dn: 1.5 }, T: { n: 13, up: 0.5, dn: 0.5 } }, store.get("hz_cfg", {}));
+const hzCfg = k => k === "m" || k === "T" ? Object.assign({}, envCfg, HZ_CFG[k]) : envCfg;
 const TICK_N = 10, intra = {}, ticks = {}, volHist = {}, hzKey = {};
 function renderHz() {
   $("#hz").innerHTML = HZ.map(([k, t]) => `<button data-hz="${k}" class="${hz === k ? "on" : ""}">${t}</button>`).join("");
   $("#hz-sub").style.display = hz === "m" ? "" : "none";
   $("#hz-sub").innerHTML = [3, 5, 10].map(n => `<button data-dtn="${n}" class="${dtN === n ? "on" : ""}">${n}분봉</button>`).join("");
-  const env = `Envelope ${envCfg.n}·+${envCfg.up}%·−${envCfg.dn}%`;
+  const E = hzCfg(hz), env = `Envelope ${E.n}·+${E.up}%·−${E.dn}%`;
   $("#hz-meta").innerHTML = ({ T: `스캘핑 · ${TICK_N}틱봉 기준 · ${env} · 관심·후보 종목 실시간 체결 수집`, m: `단타 · ${dtN}분봉 기준 · ${env} · 관심·후보 종목`,
     D: `단기 · 일봉 기준 · ${env}`, W: `중기 · 주봉 기준 · ${env}`, M: `장기 · 월봉 기준 · ${env}`,
     F: "수급 · 1분 거래량이 평소(20일 평균)의 몇 배로 몰리는지 실시간 감지" })[hz]
-    + (hz === "T" || hz === "m" ? `<br><span style="color:#f5a524">분·틱봉은 움직임이 작아 ±${envCfg.dn}% 선에 닿는 일이 드물어요</span>` : "")
+    + (hz === "T" || hz === "m" ? `<br><span style="color:#f5a524">${hz === "T" ? "스캘핑은" : "단타는"} 봉이 짧아 선 간격을 ±${E.dn}%로 좁혀 적용 (볼린저 하단 조건은 같음) · 백테스트 전 기준</span>` : "")
     + ((hz === "T" || hz === "m" || hz === "F") && !marketOpen() ? `<br>장중(09:00~15:30)에만 실시간으로 계산돼요` : "");
 }
 document.addEventListener("click", e => {
@@ -677,7 +680,7 @@ function hzGroups(mode) {
     for (const code of hzCands()) {
       const x = scanMap[code] || fakeX(code);
       const bars = mode === "m" ? (intra[code] ? aggMin(intra[code].rows, dtN) : null) : (ticks[code] ? tickBars(ticks[code]) : null);
-      const G = bars && bars.length > 22 ? comboAnalyze(bars) : null;
+      const G = bars && bars.length > 22 ? comboAnalyze(bars, null, hzCfg(mode)) : null;
       if (!G) {
         if (marketOpen()) g.near.push([x, mode === "T" ? `${nm} · 체결 모으는 중 ${ticks[code] ? ticks[code].arr.length : 0}/${23 * TICK_N}틱` : `${nm} · ${intra[code] ? "분봉이 아직 부족해요" : "분봉 불러오는 중…"}`, 999]);
         continue;
@@ -945,10 +948,11 @@ function bbReach(c, k) {
   for (let t = 0; t < 60; t++) { const md = (lo + hi) / 2; (f(md) > 0) === (f(hi) > 0) ? hi = md : lo = md; }
   return (lo + hi) / 2;
 }
-function comboAnalyze(bars, price) {
-  if (!bars || bars.length < Math.max(envCfg.n, BB_N) + 1) return null;
+function comboAnalyze(bars, price, ec) {
+  const E = ec || envCfg;   // 기준별 설정 (스캘핑·단타는 선 간격이 좁음)
+  if (!bars || bars.length < Math.max(E.n, BB_N) + 1) return null;
   const c = withLive(bars, price), o = bars.map(x => x.o), n = c.length;
-  const m = rollMean(c, envCfg.n), lo = m.map(v => v * (1 - envCfg.dn / 100)), up = m.map(v => v * (1 + envCfg.up / 100));
+  const m = rollMean(c, E.n), lo = m.map(v => v * (1 - E.dn / 100)), up = m.map(v => v * (1 + E.up / 100));
   const m20 = rollMean(c, BB_N), sd20 = rollStd(c, BB_N);
   const bbLo = m20.map((v, i) => v - BB_K * sd20[i]), bbUp = m20.map((v, i) => v + BB_K * sd20[i]);
   const eb = c.map((v, i) => v <= lo[i] && v <= bbLo[i]);           // 빨강선 + 볼린저 하단 동시 이탈
@@ -956,8 +960,8 @@ function comboAnalyze(bars, price) {
   const bounceRaw = c.map((v, i) => i > 0 && eb[i - 1] && v > c[i - 1] && v > o[i]);   // 이탈 다음 날 양봉 + 상승
   const entry = c.map((v, i) => bounceRaw[i] && earlier(i));          // 두 번째 바닥 반등 = 매수
   const exitc = c.map((v, i) => v >= up[i]);                          // 파랑선 위 = 매도
-  const stop = envCfg.stop;
-  let trades = [], open = null, pending = false, exitNow = null, i = Math.max(envCfg.n, BB_N);
+  const stop = E.stop;
+  let trades = [], open = null, pending = false, exitNow = null, i = Math.max(E.n, BB_N);
   while (i < n) {
     if (!entry[i]) { i++; continue; }
     if (i + 1 >= n) { pending = true; break; }
@@ -987,7 +991,7 @@ function comboAnalyze(bars, price) {
   else { key = "hold"; why = `빨강선까지 ${dist.toFixed(1)}%, 상단(파랑)까지 ${((up[L] / px - 1) * 100).toFixed(1)}%. 대기 구간입니다.`; }
   // 보유 중이 아니어도 파랑선 위로 올라선 날은 매도 표시 (차트용)
   const exitDays = new Set(trades.map(t => t.xs).concat(exitNow ? [exitNow.xs] : []));
-  const peaks = []; for (let k = Math.max(envCfg.n, BB_N) + 1; k < n; k++) if (exitc[k] && !exitc[k - 1] && !exitDays.has(k)) peaks.push(k);
+  const peaks = []; for (let k = Math.max(E.n, BB_N) + 1; k < n; k++) if (exitc[k] && !exitc[k - 1] && !exitDays.has(k)) peaks.push(k);
   const wins = trades.filter(t => t.r > 0).length;
   return { key, label: SIG[key], why, u: up[L], m: m[L], d: lo[L], b: bbLo[L], px, dist, trades, open, pending, exitNow, bbLo, bbUp, peaks, ebLast: eb[L], peakNow: false,
     hist: trades.length ? { n: trades.length, win: wins / trades.length * 100, avg: trades.reduce((a, t) => a + t.r, 0) / trades.length * 100 } : null };
@@ -1231,13 +1235,14 @@ function drawChart() {
   const maxBlank = Math.floor(n * 0.6);                    // 오른쪽 여백(미래 공간)은 화면의 60%까지
   pan[tf] = Math.max(-maxBlank, Math.min(pan[tf], N - n));
   const off = pan[tf], blank = Math.max(0, -off), v = n - blank, s = N - v - Math.max(0, off);
-  const mid = rollMean(all, envCfg.n);
+  const EC = tf === "m" ? hzCfg("m") : envCfg;
+  const mid = rollMean(all, EC.n);
   const bbm = rollMean(all, BB_N), bbs = rollStd(all, BB_N), bb = bbm.map((x, i) => x - BB_K * bbs[i]), bbu = bbm.map((x, i) => x + BB_K * bbs[i]);
   const series = [null, null, null,
-    mid.map(x => x * (1 + envCfg.up / 100)).slice(s, s + v), mid.slice(s, s + v), mid.map(x => x * (1 - envCfg.dn / 100)).slice(s, s + v), bb.slice(s, s + v), bbu.slice(s, s + v)];
+    mid.map(x => x * (1 + EC.up / 100)).slice(s, s + v), mid.slice(s, s + v), mid.map(x => x * (1 - EC.dn / 100)).slice(s, s + v), bb.slice(s, s + v), bbu.slice(s, s + v)];
   const vis = bars.slice(s, s + v);
   const shown = [false, lines.ma50, lines.ma200, lines.env, lines.env, lines.env, lines.bb, lines.bb];
-  const vals = vis.flatMap(b => [b.h, b.l]).concat(tf === "D" || tf === "W" || tf === "M" ? series.filter((_, k) => shown[k]).flat() : []).filter(Number.isFinite);
+  const vals = vis.flatMap(b => [b.h, b.l]).concat(tf === "D" || tf === "W" || tf === "M" || tf === "m" ? series.filter((_, k) => shown[k]).flat() : []).filter(Number.isFinite);
   const lo0 = Math.min(...vals), hi0 = Math.max(...vals), rg = (hi0 - lo0) || hi0 * 0.02 || 1;
   const lo = lo0 - rg * 0.12, hi = hi0 + rg * 0.10, pad = 0;                // 아래위 여백 (매수·매도 글자 자리)
   const VH = 56, L = 0, R = W - 52, T = 8, B = H - 22 - VH - 6, VT = B + 24, VB = H - 2;   // 아래: 거래량 영역
@@ -1299,8 +1304,8 @@ function drawChart() {
     };
     tag(hi_i, vis[hi_i].h, true); tag(lo_i, vis[lo_i].l, false);
   }
-  if (tf === "D" || tf === "W" || tf === "M") {
-  const gA = tf === "D" ? comboAnalyze(cur.bars, cur.live && cur.live.price) : comboAnalyze(bars);
+  if (tf === "D" || tf === "W" || tf === "M" || tf === "m") {
+  const gA = tf === "D" ? comboAnalyze(cur.bars, cur.live && cur.live.price) : comboAnalyze(bars, null, EC);
   if (gA) {                              // 매수·매도 표시 (단기=일봉 · 중기=주봉 · 장기=월봉, 같은 규칙)
     const mk = (idx, buy) => {
       const i = idx - s; if (i < 0 || i >= v) return;
