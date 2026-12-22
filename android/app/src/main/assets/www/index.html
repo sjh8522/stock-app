@@ -906,7 +906,7 @@ function renderTrend() {
 const ENV_COL = { up: "#3182f6", mid: "#000000", dn: "#f04452" };   // 상단 파랑(매도) · 중단 검정(대기) · 하단 빨강(매수)
 let envCfg = Object.assign({ n: 13, up: 8, dn: 8, stop: 10 }, store.get("env_cfg_v4", {}));   // Envelope 13일 · 상단 +8% · 하단 −8%
 // 제작자 설정 잠금 (PIN의 SHA-256 값만 저장 · 앱 재시작 시 다시 잠김)
-const ADMIN_HASH = "0edc6ac704ea638866a0d78a878ce9cc3b9f9c5821a0ae3811c9b73c22654722";
+const ADMIN_HASH = "7ac25d5d84cae3dcc037c52a93dfe320fe83b2a6abe787451b4fc15aeba2c9e7";
 let adminOn = false, pinOpen = false, pinMsg = "";
 async function sha256(t) {
   const b = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(t));
