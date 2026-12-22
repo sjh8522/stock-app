@@ -2,8 +2,9 @@
 매일 장 마감 후 코스피·코스닥 전 종목 스캔 → docs/scan.json (앱의 '종목 발굴' 탭이 읽음)
 
 목록
-  buy    : 오늘 매수 신호 (Envelope 하한 + 볼린저 하단 이탈 후 반등 확인) - 하락추세 제외
-  near   : 파랑선(Envelope 하한) 근접 - 하락추세·신저가 종목 제외 (신호 대기)
+  buy    : 볼린저(20,2) 하단 이탈 = 매수 신호
+  near   : 볼린저 하단 위 6% 이내 (3% 이내 = 매수 대기)
+  sell   : 볼린저 상단 돌파 = 매도 신호
   gap    : 위쪽에 아직 안 메운 하락갭이 있는 종목 (갭 메움 목표가 위) - 하락추세 제외
 하락추세 판정은 TREND_FILTER 로 선택 (백테스트 결과로 결정)
 
@@ -27,7 +28,21 @@ import backtest as bt  # noqa: E402
 KST = timezone(timedelta(hours=9))
 OUT = ROOT / "docs" / "scan.json"
 ENV_N, ENV_DN, ENV_UP, STOP = 13, 0.07, 0.08, 0.10   # 매수선 -7% (검증: 승률 63.2%, 신호 +22%), 매도선 +8%
-NEAR_PCT = 0.03          # 하한선 위 3% 이내 = 근접
+NEAR_PCT = 0.06          # 볼린저 하단 위 6% 이내 = 감시 (3% 이내 = 매수 대기)
+BB_N, BB_K = 20, 2       # 볼린저 밴드 (기간 20일, 표준편차 2배)
+
+
+def bb_reach(c, k):
+    """내일 종가가 P일 때 볼린저(중심 + k·표준편차)에 닿는 가격 (이분법)"""
+    w = list(c[-(BB_N - 1):])
+    def f(P):
+        a = np.array(w + [P]); return P - (a.mean() + k * a.std(ddof=1))
+    lo, hi = min(w) * 0.3, max(w) * 2
+    for _ in range(60):
+        md = (lo + hi) / 2
+        if (f(md) > 0) == (f(hi) > 0): hi = md
+        else: lo = md
+    return (lo + hi) / 2
 GAP_MIN, GAP_LOOK, GAP_RANGE = 0.02, 120, 0.15
 # 하락추세 = 52주 최저가 대비 15% 이내 (신저가권). 백테스트에서 승률을 가장 덜 깎은 기준
 TREND_FILTER = "notlow"
@@ -88,7 +103,8 @@ def scan_one(code, name, market, d, today=None):
     m13 = sma(c, ENV_N); ma20 = sma(c, 20)
     sd20 = pd.Series(c).rolling(20).std().to_numpy()
     lower, upper, bbl = m13 * (1 - ENV_DN), m13 * (1 + ENV_UP), ma20 - 2 * sd20
-    eb = (c <= lower) & (c <= bbl)
+    bbu = ma20 + 2 * sd20
+    eb = c <= bbl                       # 볼린저 하단 이탈 = 매수 신호
     # 고점 매도 신호 (앱과 같은 규칙): 최근 5일 안에 고가≥매도선(보라) 또는 종가≥볼린저 상단 → 오늘 음봉 + 전일 대비 하락
     bbu = ma20 + 2 * sd20
     hot = (h >= upper) | (c >= bbu)
@@ -99,7 +115,7 @@ def scan_one(code, name, market, d, today=None):
         elif not armed and c[k] < m13[k]:
             armed = True
     peak_today = bool(peaks and peaks[-1] == i)
-    over = bool(c[i] >= upper[i])
+    over = bool(c[i] >= bbu[i])          # 볼린저 상단 돌파 = 매도 신호
     down = is_downtrend(c, i)
     signal_today = bool(eb[i])
     # 두 번째 바닥만 매수 (백테스트 tune_report: 승률 63.3%, 평균 +1.69%) — 반등일 기준 3~30거래일 전에 이탈 이력
@@ -107,7 +123,7 @@ def scan_one(code, name, market, d, today=None):
     first_bounce = bool(eb[i - 1] and c[i] > c[i - 1] and c[i] > o[i])
     bounce_today = first_bounce and earlier
     eb2 = bool(eb[max(0, i - 29):i - 1].any())   # 내일 반등할 경우의 '이전 이탈 이력' (장중 감시용)
-    dist_lower = (c[i] / lower[i] - 1) * 100
+    dist_lower = (c[i] / bbl[i] - 1) * 100   # 볼린저 하단까지 거리
     above, below = open_gaps(h, l, c)
     above = [g for g in above if g["bottom"] > c[i] and g["bottom"] <= c[i] * (1 + GAP_RANGE)]
     dates = d.index
@@ -125,11 +141,11 @@ def scan_one(code, name, market, d, today=None):
 
     # 하락추세 종목도 담고 down 표시만 함 → 앱에서 '하락추세 제외' 켜고 끄기
     lists = []
-    if peak_today or over:
+    if over:
         lists.append("sell")
-    if bounce_today:
+    if signal_today:
         lists.append("buy")
-    elif signal_today or (0 <= dist_lower <= NEAR_PCT * 100):
+    elif dist_lower <= NEAR_PCT * 100:
         lists.append("near")
     if gap_up:
         lists.append("gap")
@@ -137,16 +153,16 @@ def scan_one(code, name, market, d, today=None):
     return {
         "code": code, "name": name, "market": market, "lists": lists, "down": bool(down),
         "price": round(c[i]), "change": round((c[i] / c[i - 1] - 1) * 100, 2),
-        "lower": round(lower[i]), "mid": round(m13[i]), "upper": round(upper[i]), "bb": round(bbl[i]),
+        "lower": round(lower[i]), "mid": round(m13[i]), "upper": round(upper[i]), "bb": round(bbl[i]), "bbu": round(bbu[i]), "bbm": round(ma20[i]),
         "distLower": round(dist_lower, 1), "signal": signal_today, "bounce": bounce_today,
         "peak": peak_today, "over": over, "eb2": eb2, "firstBounce": first_bounce and not earlier,
         "stop": round(c[i] * (1 - STOP)), "toMid": round((m13[i] / c[i] - 1) * 100, 1),
         "gapUp": gap_up, "gapDown": gap_dn,
         "open": round(o[i]),
         # 내일 선매수·선매도 지정가 (오늘 종가까지로 계산, backtest/limit.py 와 같은 수식)
-        "preBuy": round(min((1 - ENV_DN) * c[-12:].sum() / (13 - (1 - ENV_DN)), bbl[i])),
-        "preMid": round(c[-12:].sum() / 12),
-        "preUp": round((1 + ENV_UP) * c[-12:].sum() / (13 - (1 + ENV_UP))),
+        "preBuy": round(bb_reach(c, -BB_K)),
+        "preMid": round(bb_reach(c, 0)),
+        "preUp": round(bb_reach(c, BB_K)),
         # 장중 자동 감시용: 최근 19일 종가 (오늘 현재가를 더해 Envelope·볼린저를 다시 계산)
         "c19": [round(x) for x in c[-19:]] if lists else None,
         # 실시간 조건검색용 기준값: '오늘 장' 직전까지의 데이터 (장중 스캔이면 오늘 봉을 뺌)
@@ -187,7 +203,7 @@ def main():
     out = {"updated": datetime.now(KST).strftime("%Y-%m-%d %H:%M"), "dataDate": data_date, "intraday": intraday, "scanned": scanned, "demo": demo,
            "trendFilter": TREND_FILTER, "counts": counts, "stocks": rows,
            # 전 종목 10년 백테스트 (results/filters_report.md)
-           "stats": {"bounce_win": 63.2, "bounce_avg": 1.43, "gapfill_20d": 62.7, "gapfill_60d": 76.5}}
+           "stats": {"bb_win": None, "bounce_win": 63.2, "bounce_avg": 1.43, "gapfill_20d": 62.7, "gapfill_60d": 76.5}}
     OUT.parent.mkdir(exist_ok=True)
     OUT.write_text(json.dumps(out, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
     print(f"스캔 {scanned}종목 (조건검색 대상 {len(rows)}) → 매도 {counts['sell']} · 매수 {counts['buy']} · 근접 {counts['near']} · 갭 {counts['gap']} ({time.time()-t0:.0f}s)")
