@@ -125,6 +125,7 @@
   .tag.sell { background:rgba(49,130,246,.18); color:#7fb0ff; }
   .pp { display:block; margin-top:3px; color:var(--sub); }
   .pp b { font-weight:700; }
+  body:not(.admin) .adm { display:none; }   /* 신호 설명 문구는 제작자만 */
   .tag.strong { background:linear-gradient(90deg,#ff5a5f,#ff9f43); color:#fff; font-weight:800; }
   .tag.hzt { background:transparent; border:1px solid #3a404c; color:#c9ced8; }
   .tag.gu { background:rgba(240,68,82,.12); color:#ff8a94; } .tag.gd { background:rgba(49,130,246,.14); color:#7fb0ff; }
@@ -164,7 +165,7 @@
   .sec { cursor:pointer; user-select:none; display:flex; align-items:center; }
   .sec .arw { margin-left:auto; color:var(--sub); font-size:13px; font-weight:500; transition:transform .15s; }
   .sec.open .arw { transform:rotate(180deg); }
-  .wr { font-size:12px; color:var(--sub); white-space:nowrap; margin-bottom:2px; }
+  .wr { font-size:12px; color:var(--sub); white-space:nowrap; margin-top:6px; }
   .wr b { font-size:15px; font-weight:800; margin-left:2px; }
   .wr span { display:block; font-size:10.5px; }
   .pnow { display:flex; align-items:baseline; gap:8px; flex-wrap:wrap; background:#232731; border-radius:10px; padding:9px 12px; margin:2px 0 6px; }
@@ -509,16 +510,16 @@ const tagScan = x => "";
 function stockRow(x, info, p) {
   const price = p ? p.price : x.price, chg = p ? p.rate : x.change, cls = chg > 0 ? "up" : chg < 0 ? "down" : "flat";
   return `<div class="item" data-code="${esc(x.code)}"><div><div class="nm">${esc(x.name)}${tagHtml(x)}</div><div class="cd">${esc(x.code)} · ${esc(x.market)}</div>${lastHzT ? `<div style="margin:3px 0 0 -4px">${lastHzT}</div>` : ""}${info ? `<div class="info">${info}</div>` : ""}</div>
-    <div class="r">${hz === "D" ? winBadge(x.code) : ""}<div class="p">${won(price)}</div><div class="c ${cls}">${chg > 0 ? "+" : ""}${(+chg).toFixed(2)}%</div></div></div>`;
+    <div class="r"><div class="p">${won(price)}</div><div class="c ${cls}">${chg > 0 ? "+" : ""}${(+chg).toFixed(2)}%</div>${hz === "D" ? winBadge(x.code) : ""}</div></div>`;   // 현재가 위 · 승률 아래
 }
 // 이 종목 매매 신호 승률 (종목 화면과 같은 한국투자증권 일봉 약 1.2~1.6년으로 계산)
+/* 승률 표시: 종목별 과거 성적(2~4회)은 다음 결과를 전혀 맞히지 못했어요 (backtest/winpred.py — 과거 75%↑ 종목도 0~40% 종목도 실제 승률 65%로 같음).
+   그래서 큰 숫자는 '이 방식·이 신호의 검증 승률'(2021~ 검증 기간)로 보여주고, 종목 과거 기록은 작게 참고로만 */
 function winBadge(code) {
-  const v = typeof verified !== "undefined" && verified[code];
-  if (!v) return cfg && cfg.appkey ? `<div class="wr">승률 <b style="color:var(--sub)">확인 중…</b></div>` : "";
-  if (!v.g) return `<div class="wr">승률 <b style="color:var(--sub)">-</b></div>`;
-  const h = v.g.hist;
-  if (!h) return `<div class="wr">승률 <b style="color:var(--sub)">기록없음</b></div>`;
-  return `<div class="wr">승률 <b style="color:${h.win >= 50 ? "var(--up)" : "var(--down)"}">${h.win.toFixed(0)}%</b><span>${h.n}회·평균 ${h.avg >= 0 ? "+" : ""}${h.avg.toFixed(1)}%</span></div>`;
+  const v = typeof verified !== "undefined" && verified[code], g = v && v.g;
+  const M = MODES[mode], strong = g && g.strong && g.key === "buy", rate = strong ? 67 : M.test[0];
+  const h = g && g.hist, hs = h ? `<span>이 종목 과거 ${h.n}회 ${h.win.toFixed(0)}%</span>` : "";
+  return `<div class="wr">예상 승률 <b style="color:${rate >= 55 ? "var(--up)" : "var(--sub)"}">${rate.toFixed(0)}%</b>${hs}</div>`;
 }
 // 스캔 '실행 시각'이 아니라 스캔에 쓴 '데이터 날짜'로 판단 (새벽에 돌린 스캔도 어제 종가 기준)
 const scanDay = () => !scan ? "" : (scan.dataDate || scan.updated || "").slice(0, 10).replace(/-/g, "");
@@ -572,17 +573,20 @@ function tradeGroups() {
     if (c.key === "sell" || (fav && price >= xl)) {
       const why = A && A.exitNow && A.exitNow.reason === "stop" ? "손절가 도달 (−10%)" : A && A.exitNow && A.exitNow.reason === "time" ? "60일 기간 만료" : `${xn} 도달`;
       const bought = A && A.exitNow ? ` · 신호 매수가 ${won(A.exitNow.px)} 대비 ${((price / A.exitNow.px - 1) * 100).toFixed(1)}%` : S && S.px ? ` · 신호 매수가 ${won(S.px)} 대비 ${((price / S.px - 1) * 100).toFixed(1)}%` : "";
-      g.sell.push([x, star + `${why} · ${on ? "지금" : "다음 거래일"} 매도${bought}${chk}`, fav ? -1 : 0]);
+      g.sell.push([x, star + `<span class="adm">${why} · </span>${on ? "지금" : "다음 거래일"} 매도${bought}${chk}`, fav ? -1 : 0]);
     } else if (c.key === "buy") {
       const strongB = A && A.strong;
-      g.buy.push([x, star + (strongB ? `<b style="color:#ff9f43">시장 급락장 + 큰 하락 후 반등</b> · ` : "") + (c.live ? `<b style="color:var(--up)">장중 반등 중</b> · 종가까지 유지되면 매수` : `빨강선 이탈 후 상승 확인 · ${on ? "오늘" : "다음 거래일"} 시가 매수`) + ` · 목표(${xn}) ${won(xl)}` + chk + pp(price, xl, Math.round(price * 0.9), "매수", `목표(${xn})`), (strongB ? -1000 : 0) + dist]);
+      const CB = CAL[mode];
+      g.buy.push([x, star + `<span class="adm">` + (strongB ? `<b style="color:#ff9f43">시장 급락장 + 큰 하락 후 반등</b> · ` : "") + (c.live ? `<b style="color:var(--up)">장중 반등 중</b> · 종가까지 유지되면 매수` : `빨강선 이탈 후 상승 확인 · ${on ? "오늘" : "다음 거래일"} 시가 매수`) + `</span>` + chk + pp(price, xl * CB.tgt, Math.round(price * 0.9), "예상 매수", "예상 매도"), (strongB ? -1000 : 0) + dist]);
     } else if (c.key === "wait") {
-      g.wait.push([x, star + `빨강선 이탈 중 · 양봉으로 올라오면 매수${M.sec ? " (두 번째 바닥일 때)" : ""}${chk}` + pp(bl, xl, Math.round(bl * 0.9), "빨강선", `목표(${xn})`), dist]);
+      const CB = CAL[mode], eb = price * CB.buy;
+      g.wait.push([x, star + `<span class="adm">빨강선 이탈 중 · 양봉으로 올라오면 매수${M.sec ? " (두 번째 바닥일 때)" : ""}</span>${chk}` + pp(eb, xl * CB.tgt, Math.round(eb * 0.9), "예상 매수", "예상 매도"), dist]);
     } else if (c.key === "hold") {
       const bp = A && A.open ? A.open.px : S && S.px;
-      g.near.push([x, star + `<b>보유 구간</b> · 신호 매수가 ${won(bp)} 대비 ${bp ? ((price / bp - 1) * 100).toFixed(1) : "-"}% · ${xn} ${won(xl)}에서 매도${chk}`, -50]);
+      g.near.push([x, star + `<b>보유 구간</b> · 신호 매수가 ${won(bp)} 대비 ${bp ? ((price / bp - 1) * 100).toFixed(1) : "-"}%${chk}` + pp(bp, xl * CAL[mode].tgt, Math.round(bp * 0.9), "매수가", "예상 매도"), -50]);
     } else if (dist <= WATCH_PCT || fav) {
-      g.near.push([x, star + (dist < 0 ? `빨강선 ${won(bl)}원 아래 ${(-dist).toFixed(1)}% · 볼린저 하단은 아직 위` : `빨강선 ${won(bl)}원까지 ${dist.toFixed(1)}%`) + chk, fav ? -100 : dist]);
+      const eb = Math.min(price, bl) * CAL[mode].buy;
+      g.near.push([x, star + `<span class="adm">${dist < 0 ? `빨강선 ${won(bl)}원 아래 ${(-dist).toFixed(1)}% · 볼린저 하단은 아직 위` : `빨강선 ${won(bl)}원까지 ${dist.toFixed(1)}%`}</span>` + chk + pp(eb, xl * CAL[mode].tgt, Math.round(eb * 0.9), "예상 매수", "예상 매도"), fav ? -100 : dist]);
     }
   }
   ["buy", "sell", "wait", "near"].forEach(k => g[k].sort((a, b) => a[2] - b[2]));
@@ -995,6 +999,7 @@ async function sha256(t) {
 async function tryPin() {
   const v = ($("#pin") || {}).value || "";
   try { adminOn = (await sha256(v.trim())) === ADMIN_HASH; } catch (e) { adminOn = false; }
+  document.body.classList.toggle("admin", adminOn);
   pinMsg = adminOn ? "" : "비밀번호가 맞지 않아요.";
   if (adminOn) pinOpen = false;
   renderEnv();
@@ -1029,6 +1034,11 @@ const MODES = {
   s: { name: "신호 우선", n: 10, dn: 10, up: 8, sec: false, exit: "mid", mkt: false, dd: false, test: [65.1, 1.32, 8.3] },
   o: { name: "기존", sec: true, exit: "up", mkt: false, dd: false, test: [46.9, 1.11, 6.7] },
 };
+/* 실제 체결 검증 (backtest/pricecheck.py, 전 종목 10년) — 예상가를 실제 중간값에 맞춤
+   buy: 실제 매수가 ÷ 이탈일 종가 (반등 확인 뒤 다음 날 시가라 보통 +3~4% 위에서 사짐)
+   tgt: 실제 매도가 ÷ 반등일 매도선 (보유 중 매도선이 내려와 보통 3~5% 아래에서 팔림)
+   hit: 목표(매도선) 도달 비율, 나머지는 손절·기간 만료 */
+const CAL = { p: { buy: 1.039, tgt: 0.950, hit: 75 }, s: { buy: 1.038, tgt: 0.959, hit: 78 }, o: { buy: 1.034, tgt: 0.969, hit: 44 } };
 let mode = store.get("mode", "p"); if (!MODES[mode]) mode = "p";
 const modeCfg = (k = mode) => Object.assign({}, envCfg, MODES[k]);
 let KOSPI = {};
@@ -1176,11 +1186,13 @@ function renderPred() {
   const bt = LIMIT_BT;
   const L = cur.live, cls = L ? (L.rate > 0 ? "up" : L.rate < 0 ? "down" : "flat") : "flat";
   const nowLine = `<div class="pnow"><span>현재가</span><b class="${cls}">${won(px)}원</b>${L ? `<em class="${cls}">${L.chg > 0 ? "▲" : L.chg < 0 ? "▼" : ""} ${won(Math.abs(L.chg))} (${L.rate > 0 ? "+" : ""}${L.rate.toFixed(2)}%)</em>` : ""}</div>`;
-  el.innerHTML = `<h3>내일 예상 가격 · 선매수/선매도</h3>${nowLine}
-    ${rowp("선매수 지정가", pBuy, "var(--up)", "내일 이 가격 이하면 빨강선·볼린저 하단 이탈 (반등 확인 후 매수)")}
-    ${rowp("선매도 지정가", pUp, "var(--down)", "내일 이 가격 이상이면 파랑선 위 = 매도")}
-    ${rowp("검정선 도달가", pMid, "var(--sub)", "13일선 · 대기 구간")}
-    ${rowp("손절가", pBuy * (1 - (envCfg.stop || 10) / 100), "var(--sub)", `선매수가 대비 −${envCfg.stop || 10}%`)}
+  const CB = CAL[mode], xLine = MC.exit === "mid" ? pMid : pUp, ebuy = Math.min(px, pBuy) * CB.buy;
+  el.innerHTML = `<h3>예상 매수가 · 매도가 (10년 실제 체결 기준)</h3>${nowLine}
+    ${rowp("예상 매수가", ebuy, "var(--up)", `빨강선 이탈 → 반등 확인 다음 날 시가. 실제로는 이탈일 종가보다 보통 +${((CB.buy - 1) * 100).toFixed(1)}% 위에서 사져요`)}
+    ${rowp("예상 매도가", xLine * CB.tgt, "var(--down)", `${MC.exit === "mid" ? "검정선" : "파랑선"} 도달 시. 보유 중 선이 내려와 지금 선보다 보통 ${((1 - CB.tgt) * 100).toFixed(0)}% 아래에서 팔려요 · 목표 도달 ${CB.hit}%`)}
+    ${rowp("손절가", ebuy * (1 - (envCfg.stop || 10) / 100), "var(--sub)", `예상 매수가 대비 −${envCfg.stop || 10}% · 손절로 끝나는 경우 ${100 - CB.hit}%`)}
+    <div class="adm">${rowp("내일 빨강선·볼린저 도달가", pBuy, "var(--sub)", "내일 종가가 이 가격 이하면 이탈")}${rowp("내일 매도선 도달가", xLine, "var(--sub)", "")}</div>`
+    + `
     <div class="env-row"><span>내일 예상 변동 범위<div class="sub" style="font-size:12px">현재가 ± ATR(14)</div></span><b style="text-align:right;font-variant-numeric:tabular-nums">${won(px - atr)} ~ ${won(px + atr)}원<div class="sub" style="font-size:12px;font-weight:400">±${(atr / px * 100).toFixed(1)}%</div></b></div>
     <div class="bands" style="grid-template-columns:repeat(5,minmax(0,1fr));margin-top:10px">${Object.entries(pv).map(([k, v]) => `<div>${k === "P" ? "피벗" : k}<b style="font-size:13px;color:${k[0] === "S" ? "var(--up)" : k[0] === "R" ? "var(--down)" : "var(--text)"}">${won(v)}</b></div>`).join("")}</div>
     <div class="sub" style="font-size:12px">S1·S2 = 내일 지지(매수 참고), R1·R2 = 내일 저항(매도 참고)</div>
@@ -1256,7 +1268,7 @@ document.addEventListener("click", e => {
     const a = pn.dataset.pin;
     if (a === "ok") { tryPin(); return; }
     pinOpen = a === "open"; pinMsg = "";
-    if (a === "lock") adminOn = false;
+    if (a === "lock") { adminOn = false; document.body.classList.remove("admin"); }
     renderEnv(); if (pinOpen) setTimeout(() => $("#d-env").scrollIntoView({ behavior: "smooth", block: "center" }), 60); return;
   }
   const sp = e.target.closest("[data-stop]");
