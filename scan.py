@@ -125,10 +125,10 @@ def tf_signal(d, rule):
 
 
 # 매매 방식 3가지 (backtest/optimize.py 검증, 2021~ 검증 기간 기준)
-#  p 수익 우선: 14·−8% + 볼린저 하단 · 두 번째 바닥 반등 · 코스피 20일 −5% 이상 급락 중 · 60일 고점 대비 −25% 이상 하락 → 13일선 매도
+#  p 수익 우선: 14·−8% + 볼린저 하단 · 두 번째 바닥 반등(이탈일 RSI≤40) · 코스피 20일 −5% 이상 급락 중 · 60일 고점 대비 −25% 이상 하락 → +4% 지정가 매도 · 손절 −15%
 #  s 신호 우선: 10·−10% + 볼린저 하단 · 첫 반등도 매수 → 10일선 매도
 #  o 기존     : 13·−8% + 볼린저 하단 · 두 번째 바닥 반등 → 파랑선(+8%) 매도
-MODES = {"p": dict(n=14, dn=0.08, up=0.08, sec=True, exit="mid", mkt=True, dd=True),
+MODES = {"p": dict(n=14, dn=0.08, up=0.08, sec=True, exit="tp", tp=0.04, trail=0.05, stop=0.15, rsi=40, mkt=True, dd=True),   # ½ +4% 지정가 · ½ 고점 −5% · 본전 손절 · 손절 −15% (split4_report ④)
          "s": dict(n=10, dn=0.10, up=0.08, sec=False, exit="mid", mkt=False, dd=False),
          "o": dict(n=14, dn=0.08, up=0.08, sec=True, exit="up", mkt=False, dd=False),
          # u 내 공식: 종가 < 하단(14·−8%) · RSI(14) ≤ 40 · 하락 구간 아님 → 매수 / 종가 > 상단 · RSI ≥ 70 → 매도
@@ -150,27 +150,38 @@ def mode_state(o, h, c, dates, cfg):
             eb = c < lo
         if cfg["sec"]:
             ent &= (pd.Series(eb.astype(float)).shift(3).rolling(28).sum() >= 1).to_numpy()
+        if cfg.get("rsi"):
+            ent &= np.concatenate([[False], (rsi_arr(c) <= cfg["rsi"])[:-1]])
         if cfg["mkt"]:
             mr = np.array([MR.get(str(x.date()), np.nan) for x in dates], float)
             ent &= mr <= -0.05
         if cfg["dd"]:
             ent &= c <= pd.Series(h).rolling(60, min_periods=1).max().to_numpy() * 0.75
         ex = (c >= np.nan_to_num(m, nan=1e18)) if cfg["exit"] == "mid" else ((c > np.nan_to_num(up, nan=1e18)) & (rsi_arr(c) >= 70)) if cfg["exit"] == "rsi" else (c >= np.nan_to_num(up, nan=1e18))
+    tp, sl, tr = cfg.get("tp", 0), cfg.get("stop", STOP), cfg.get("trail", 0)
     i, last, state = max(n - 200, 30), n - 1, None
     while i <= last:
         if not ent[i]: i += 1; continue
         if i == last: state = ("buy", None); break
-        e = i + 1; px = o[e]; j = e
+        e = i + 1; px = o[e]; j = e; half = False; hj = -1; peak = px
         while j <= last:
-            if ex[j] or c[j] <= px * (1 - STOP) or j - e + 1 >= 60: break
+            peak = max(peak, h[j])
+            if tp and not half and h[j] >= px * (1 + tp):
+                if not tr: break
+                half, hj = True, j
+            if half and (c[j] <= peak * (1 - tr) or c[j] <= px): break
+            if (not tp and ex[j]) or (not half and c[j] <= px * (1 - sl)) or j - e + 1 >= 60: break
             j += 1
-        if j > last: state = ("hold", (px, last - e + 1)); break
-        if j == last: state = ("sell", (px, last - e + 1)); break
+        if j > last:
+            state = ("sell" if half and hj == last else "hold", (px, last - e + 1, half)); break   # 오늘 1차(½) 매도면 sell
+        if j == last: state = ("sell", (px, last - e + 1, half)); break
         i = j + 1
     dist = (c[last] / lo[last] - 1) * 100
     k = state[0] if state else ("wait" if eb[last] else "near" if dist <= NEAR_PCT * 100 else None)
     r = {"k": k, "dist": round(float(dist), 1), "lo": round(lo[last]), "mid": round(m[last]), "up": round(up[last])}
-    if state and state[1]: r["px"], r["held"] = round(state[1][0]), int(state[1][1])
+    if state and state[1]:
+        r["px"], r["held"] = round(state[1][0]), int(state[1][1])
+        if len(state[1]) > 2 and state[1][2]: r["half"] = True
     return r
 
 
