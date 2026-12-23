@@ -165,9 +165,11 @@
   .sec { cursor:pointer; user-select:none; display:flex; align-items:center; }
   .sec .arw { margin-left:auto; color:var(--sub); font-size:13px; font-weight:500; transition:transform .15s; }
   .sec.open .arw { transform:rotate(180deg); }
-  .wr { font-size:12px; color:var(--sub); white-space:nowrap; margin-top:6px; }
-  .wr b { font-size:15px; font-weight:800; margin-left:2px; }
-  .wr span { display:block; font-size:10.5px; }
+  .wr { margin-top:8px; padding:6px 10px; border-radius:12px; background:rgba(240,68,82,.12); border:1px solid rgba(240,68,82,.35); text-align:center; white-space:nowrap; }
+  .wr.low { background:rgba(139,146,161,.10); border-color:#3a404c; }
+  .wr .wl { display:block; font-size:11px; color:#c9ced8; font-weight:600; }
+  .wr b { display:block; font-size:26px; font-weight:900; line-height:1.1; }
+  .wr span { display:block; font-size:10.5px; color:var(--sub); margin-top:2px; }
   .pnow { display:flex; align-items:baseline; gap:8px; flex-wrap:wrap; background:#232731; border-radius:10px; padding:9px 12px; margin:2px 0 6px; }
   .pnow span { font-size:13px; color:var(--sub); }
   .pnow b { font-size:20px; font-weight:800; font-variant-numeric:tabular-nums; }
@@ -193,7 +195,7 @@
     </div>
     <div id="home-cond" style="display:none">
       <div class="search"><input id="cq" type="search" placeholder="조건 결과 안에서 종목명·코드 검색" autocomplete="off"></div>
-      <div class="chips" id="cond-sig"></div>
+      <div class="chips adm" id="cond-sig"></div>
       <div class="chips" id="cond-mkt"></div>
       <div class="chips" id="cond-px"></div>
       <div class="chips" id="cond-sort"></div>
@@ -521,7 +523,7 @@ const tagHtml = x => {
   }
   lastHzT = hzT + rsiTag(rv) + (dnow ? `<span class="tag" style="background:rgba(156,39,176,.2);color:#d39bff">하락 구간 · 더 떨어질 가능성 큼</span>` : "");
   const xn = hz === "D" ? (MODES[mode].exit === "mid" ? "검정선" : "파랑선") : "파랑선";
-  return strongT + (({ buy: `<span class="tag buy">상승 확인 매수</span>`, sell: `<span class="tag sell">${xn} 매도</span>`, wait: `<span class="tag near">빨강선 이탈</span>`, hold: `<span class="tag near">보유 구간</span>` })[k] || "") + gapT + downT;
+  return strongT + (({ buy: `<span class="tag buy">상승 확인 매수</span>`, sell: `<span class="tag sell">${xn} 매도</span>`, wait: `<span class="tag near adm">빨강선 이탈</span>`, hold: `<span class="tag near">보유 구간</span>` })[k] || "") + gapT + downT;
 };
 let lastHzT = "";
 const tagScan = x => "";
@@ -537,7 +539,7 @@ function winBadge(code) {
   const v = typeof verified !== "undefined" && verified[code], g = v && v.g;
   const M = MODES[mode], strong = g && g.strong && g.key === "buy", rate = strong ? 67 : M.test[0];
   const h = g && g.hist, hs = h ? `<span>이 종목 과거 ${h.n}회 ${h.win.toFixed(0)}%</span>` : "";
-  return `<div class="wr">예상 승률 <b style="color:${rate >= 55 ? "var(--up)" : "var(--sub)"}">${rate.toFixed(0)}%</b>${hs}</div>`;
+  return `<div class="wr${rate >= 55 ? "" : " low"}"><span class="wl">예상 승률</span><b style="color:${rate >= 55 ? "var(--up)" : "var(--sub)"}">${rate.toFixed(0)}%</b>${hs}</div>`;
 }
 // 스캔 '실행 시각'이 아니라 스캔에 쓴 '데이터 날짜'로 판단 (새벽에 돌린 스캔도 어제 종가 기준)
 const scanDay = () => !scan ? "" : (scan.dataDate || scan.updated || "").slice(0, 10).replace(/-/g, "");
@@ -864,7 +866,7 @@ function renderCond() {
   const LV = liveFresh();                       // 장중 실시간 모드
   const lv = x => LV ? liveCheck(x) : null, px = x => LV && live[x.code] ? live[x.code].price : x.price;
   const sigOk = x => {
-    if (cond.sig === "all") return true;
+    if (cond.sig === "all" || !adminOn) return true;   // 신호 필터는 제작자만
     const L = lv(x);
     if (L) {
       if (cond.sig === "buy") return L.bounce;
@@ -1046,7 +1048,7 @@ function rsiArr(c, n = RSI_N) {
   return out;
 }
 const rsiLast = c => { const r = rsiArr(c); return r[r.length - 1]; };
-const rsiTag = r => !Number.isFinite(r) ? "" : r <= RSI_BUY ? `<span class="tag buy">RSI ${r.toFixed(0)} 매수 후보</span>` : r >= RSI_SELL ? `<span class="tag sell">RSI ${r.toFixed(0)} 매도 후보</span>` : "";
+const rsiTag = r => !Number.isFinite(r) ? "" : r <= RSI_BUY ? `<span class="tag buy"><span class="adm">RSI ${r.toFixed(0)} </span>매수 후보</span>` : r >= RSI_SELL ? `<span class="tag sell"><span class="adm">RSI ${r.toFixed(0)} </span>매도 후보</span>` : "";   // RSI 숫자는 제작자만
 const SIG = { buy: "매수", sell: "매도", hold: "대기" };
 // 전 종목 10년 백테스트 결과 (Envelope 13/8% 기준, results/combos_report.md)
 const BT = { 10: [49.1, 2.56] };   // 빨강선 −8%·볼린저 하단 두 번째 바닥 반등 매수 → 파랑선 매도, 손절 −10% (results/envfinal_report.md)
