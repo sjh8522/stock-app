@@ -299,6 +299,9 @@
   <div class="seg" id="s-env"><button data-env="real">실전투자</button><button data-env="paper">모의투자</button></div>
   <button class="primary" id="s-save">저장하고 연결 테스트</button>
   <div id="s-msg"></div>
+  <label class="f" style="margin-top:14px">GitHub 읽기 토큰 <span class="sub" style="font-size:12px">(저장소를 비공개로 바꿀 때 필요)</span><input id="s-gh" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="github_pat_…"></label>
+  <button class="primary" id="s-gh-save" style="background:#2a2e37">토큰 저장하고 확인</button>
+  <div id="s-gh-msg"></div>
   <h2>키 발급 방법</h2>
   <ol class="help">
     <li>한국투자증권 계좌 개설 (비대면 가능)</li>
@@ -473,6 +476,8 @@ $("#q").addEventListener("input", () => {
 });
 /* ---------- 전 종목 스캔 결과 (GitHub이 매일 장 마감 후 생성) ---------- */
 const SCAN_URL = "https://raw.githubusercontent.com/sjh8522/stock-app/main/docs/scan.json";
+// 비공개 저장소용 GitHub 읽기 토큰 (휴대폰에만 저장 · GitHub 말고는 어디에도 보내지 않음)
+const ghHeaders = () => { const t = store.get("gh_token", ""); return t ? { Authorization: "token " + t } : {}; };
 let scan = null, scanMap = {}, scanLoading = null, scanExDown = store.get("scan_ex_down", true), homeTab = "trade";
 let cond = Object.assign({ sig: "all", mkt: "all", px: "all", sort: "near" }, store.get("cond", {}));
 const live = {};          // 자동 감시 중인 종목의 실시간 시세
@@ -481,10 +486,13 @@ async function loadScan(force) {
   if (scan && !force) { renderTrade(); renderCond(); return; }
   scanLoading = (async () => {
     $("#trade-meta").textContent = "전 종목 스캔 결과 불러오는 중…";
-    const r = await http("GET", SCAN_URL + "?t=" + Date.now(), {}, "");
+    const r = await http("GET", SCAN_URL + "?t=" + Date.now(), ghHeaders(), "");
     let d = null; try { d = JSON.parse(r.text); } catch (e) {}
     if (d && d.stocks) { scan = d; KOSPI = d.kospi || {}; scanMap = {}; d.stocks.forEach(x => { scanMap[x.code] = x; if (!NAME[x.code]) NAME[x.code] = [x.code, x.name, x.market]; }); }
-    else $("#trade-meta").textContent = r.text === "NO_NATIVE" ? "휴대폰 앱에서만 볼 수 있어요." : "스캔 결과를 불러오지 못했어요. 새로고침해 주세요.";
+    else $("#trade-meta").textContent = r.text === "NO_NATIVE" ? "휴대폰 앱에서만 볼 수 있어요."
+      : r.status === 404 || r.status === 401 ? (store.get("gh_token", "") ? "GitHub 토큰이 맞지 않거나 만료됐어요. 설정에서 다시 넣어 주세요." : "저장소가 비공개예요. 설정에서 GitHub 토큰을 넣어 주세요.")
+      : "스캔 결과를 불러오지 못했어요. 새로고침해 주세요.";
+    $("#trade-meta").style.display = d && d.stocks ? $("#trade-meta").style.display : "";
     scanLoading = null; renderTrade(); renderCond(); verifyTick();
   })();
   return scanLoading;
@@ -1716,7 +1724,7 @@ window.onAppResume = () => { paused = false; restartPolling(); };
 let envSel = (cfg && cfg.env) || "real";
 function openSettings() {
   $("#s-key").value = (cfg && cfg.appkey) || ""; $("#s-secret").value = (cfg && cfg.secret) || "";
-  envSel = (cfg && cfg.env) || "real"; markEnv(); $("#s-msg").innerHTML = ""; go("settings");
+  envSel = (cfg && cfg.env) || "real"; markEnv(); $("#s-msg").innerHTML = ""; $("#s-gh").value = store.get("gh_token", ""); $("#s-gh-msg").innerHTML = ""; go("settings");
 }
 function markEnv() { document.querySelectorAll("#s-env button").forEach(b => b.classList.toggle("on", b.dataset.env === envSel)); }
 $("#s-env").addEventListener("click", e => { const b = e.target.closest("[data-env]"); if (b) { envSel = b.dataset.env; markEnv(); } });
@@ -1733,11 +1741,20 @@ $("#s-save").addEventListener("click", async () => {
   } catch (e) { showErr("#s-msg", e); }
 });
 
+$("#s-gh-save").addEventListener("click", async () => {
+  const t = $("#s-gh").value.trim(); store.set("gh_token", t);
+  $("#s-gh-msg").innerHTML = `<div class="msg">확인 중…</div>`;
+  const r = await http("GET", OTA_BASE + "version.json?t=" + Date.now(), ghHeaders(), "");
+  $("#s-gh-msg").innerHTML = r.status === 200 ? `<div class="msg good">${t ? "토큰 확인 완료! 비공개 저장소에서도 스캔·업데이트를 받아요." : "토큰을 지웠어요 (공개 저장소에서 받기)."}</div>`
+    : `<div class="msg err">확인 실패 (${r.status}). 토큰 권한(Contents 읽기)과 저장소 선택을 확인해 주세요.</div>`;
+  if (r.status === 200) loadScan(true);
+});
+
 /* ---------- 앱 안 자동 업데이트 ----------
    화면·기능(index.html)만 바뀐 업데이트는 GitHub docs/app/ 에서 내려받아 다음 시작부터 적용 (앱 삭제·재설치 없음)
    네이티브 기능이 필요한 업데이트는 version.json 의 minApp 으로 막고 APK 설치 안내 */
-const APP_V = 43;   // tools/release.py 가 versionCode 와 맞춤 (v3.19 의 확인 방식과 같은 형식 유지)
-const APP_NAME = "3.22";
+const APP_V = 44;   // tools/release.py 가 versionCode 와 맞춤 (v3.19 의 확인 방식과 같은 형식 유지)
+const APP_NAME = "3.23";
 const OTA_BASE = "https://raw.githubusercontent.com/sjh8522/stock-app/main/docs/app/";
 let otaState = { ready: null, apk: null };   // ready: 내려받은 새 버전 정보, apk: 새 APK 필요한 버전 정보
 async function otaCheck(manual) {
@@ -1748,18 +1765,18 @@ async function otaCheck(manual) {
   setMsg("확인 중…");
   try {
     const cur = window.Native.otaVersion();
-    const r = await http("GET", OTA_BASE + "version.json?t=" + Date.now(), {}, "");
+    const r = await http("GET", OTA_BASE + "version.json?t=" + Date.now(), ghHeaders(), "");
     if (r.status !== 200) { setMsg("확인 실패 · 인터넷 연결을 확인해 주세요"); return; }
     const j = JSON.parse(r.text);
     if (!j.v || j.v <= cur || j.v === window.Native.otaBad()) { setMsg("최신 버전이에요"); return; }
     if (j.minApp && window.Native.appVersion() < j.minApp) { otaState.apk = j; showUpdate(); if (manual) location.href = APK_URL; return; }
     setMsg("새 버전 " + (j.name || "") + " 내려받는 중…");
-    const h = await http("GET", OTA_BASE + "index.html?t=" + Date.now(), {}, "");
+    const h = await http("GET", OTA_BASE + "index.html?t=" + Date.now(), ghHeaders(), "");
     if (h.status !== 200 || !h.text.includes("const APP_V = " + j.v + ";") || !h.text.includes("</html>")) { setMsg("내려받기 실패 · 잠시 후 다시 눌러 주세요"); return; }
     if (window.Native.otaSave(h.text, j.v)) { otaState.ready = j; showUpdate(); if (manual) window.Native.reloadApp(); }
   } catch (e) { setMsg("확인 실패"); }
 }
-const APK_URL = "https://github.com/sjh8522/stock-app/releases/download/app-latest/stock-lookup.apk";
+const APK_URL = "https://github.com/sjh8522/stock-app/releases/tag/app-latest";   // 비공개면 GitHub 로그인 후 받기
 function showUpdate() {
   const j = otaState.ready || otaState.apk, apk = !otaState.ready;
   const btn = document.getElementById("upd-btn"); if (btn) btn.style.display = "";
