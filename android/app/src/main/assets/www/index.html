@@ -181,7 +181,7 @@
 
 <!-- 홈 -->
 <section class="view on" id="v-home">
-  <div class="bar"><h1>주식조회</h1><button class="icon" data-go="help" style="margin-right:6px">사용법</button><button class="icon" data-go="settings">설정</button></div>
+  <div class="bar"><h1>주식조회</h1><button class="icon" id="upd-btn" style="display:none;margin-right:6px;background:#1b6ef3;color:#fff;border-color:#1b6ef3;font-weight:700">업데이트</button><button class="icon" data-go="help" style="margin-right:6px">사용법</button><button class="icon" data-go="settings">설정</button></div>
   <div id="home-msg"></div>
   <div class="search"><input id="q" type="search" placeholder="종목명 또는 종목코드 검색" autocomplete="off"></div>
   <div id="results" class="list"></div>
@@ -291,6 +291,7 @@
 </section>
 <section class="view" id="v-settings">
   <div class="bar"><button class="icon" data-back>←</button><h1>API 설정</h1></div>
+  <div class="card" id="ver-card" style="display:flex;align-items:center;gap:10px"><div style="flex:1"><b>앱 버전</b> <span id="ver-now">-</span><div class="sub" id="ver-msg" style="font-size:12px">-</div></div><button class="icon" id="ver-btn" style="background:#1b6ef3;color:#fff;border-color:#1b6ef3;font-weight:700">업데이트 확인</button></div>
   <div class="msg">이 앱은 <b>한국투자증권 Open API</b>로 시세를 받아요. 키는 이 휴대폰 안에만 저장되고, 한국투자증권 서버 말고는 어디에도 보내지 않습니다.</div>
   <label class="f">App Key<input id="s-key" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
   <label class="f">App Secret<input id="s-secret" type="password" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
@@ -1718,31 +1719,53 @@ $("#s-save").addEventListener("click", async () => {
 /* ---------- 앱 안 자동 업데이트 ----------
    화면·기능(index.html)만 바뀐 업데이트는 GitHub docs/app/ 에서 내려받아 다음 시작부터 적용 (앱 삭제·재설치 없음)
    네이티브 기능이 필요한 업데이트는 version.json 의 minApp 으로 막고 APK 설치 안내 */
-const APP_V = 40;   // tools/release.py 가 versionCode 와 맞춤
+const APP_V = 41;   // tools/release.py 가 versionCode 와 맞춤 (v3.19 의 확인 방식과 같은 형식 유지)
+const APP_NAME = "3.20";
 const OTA_BASE = "https://raw.githubusercontent.com/sjh8522/stock-app/main/docs/app/";
-async function otaCheck() {
-  if (!window.Native || !window.Native.otaSave) return;
+let otaState = { ready: null, apk: null };   // ready: 내려받은 새 버전 정보, apk: 새 APK 필요한 버전 정보
+async function otaCheck(manual) {
+  const setMsg = t => { const m = document.getElementById("ver-msg"); if (m) m.textContent = t; };
+  if (!window.Native || !window.Native.otaSave) { setMsg("이 버전은 자동 업데이트를 지원하지 않아요 · 새 APK를 설치해 주세요"); if (manual) location.href = APK_URL; return; }
   try { window.Native.otaGood(); } catch (e) {}
+  if (otaState.ready) { if (manual) window.Native.reloadApp(); return; }
+  setMsg("확인 중…");
   try {
     const cur = window.Native.otaVersion();
     const r = await http("GET", OTA_BASE + "version.json?t=" + Date.now(), {}, "");
-    if (r.status !== 200) return;
+    if (r.status !== 200) { setMsg("확인 실패 · 인터넷 연결을 확인해 주세요"); return; }
     const j = JSON.parse(r.text);
-    if (!j.v || j.v <= cur || j.v === window.Native.otaBad()) return;
-    if (j.minApp && window.Native.appVersion() < j.minApp) { showUpdateBar(j, true); return; }
+    if (!j.v || j.v <= cur || j.v === window.Native.otaBad()) { setMsg("최신 버전이에요"); return; }
+    if (j.minApp && window.Native.appVersion() < j.minApp) { otaState.apk = j; showUpdate(); if (manual) location.href = APK_URL; return; }
+    setMsg("새 버전 " + (j.name || "") + " 내려받는 중…");
     const h = await http("GET", OTA_BASE + "index.html?t=" + Date.now(), {}, "");
-    if (h.status !== 200 || !h.text.includes("const APP_V = " + j.v + ";") || !h.text.includes("</html>")) return;
-    if (window.Native.otaSave(h.text, j.v)) showUpdateBar(j, false);
-  } catch (e) {}
+    if (h.status !== 200 || !h.text.includes("const APP_V = " + j.v + ";") || !h.text.includes("</html>")) { setMsg("내려받기 실패 · 잠시 후 다시 눌러 주세요"); return; }
+    if (window.Native.otaSave(h.text, j.v)) { otaState.ready = j; showUpdate(); if (manual) window.Native.reloadApp(); }
+  } catch (e) { setMsg("확인 실패"); }
 }
+const APK_URL = "https://github.com/sjh8522/stock-app/releases/download/app-latest/stock-lookup.apk";
+function showUpdate() {
+  const j = otaState.ready || otaState.apk, apk = !otaState.ready;
+  const btn = document.getElementById("upd-btn"); if (btn) btn.style.display = "";
+  const vb = document.getElementById("ver-btn"); if (vb) vb.textContent = apk ? "새 APK 받기" : "지금 업데이트";
+  const vm = document.getElementById("ver-msg"); if (vm) vm.textContent = `새 버전 ${j.name || ""} ${apk ? "· 새 APK 설치 필요 (덮어쓰기)" : "준비 완료"}${j.notes ? " · " + j.notes : ""}`;
+  showUpdateBar(j, apk);
+}
+function renderVersion() {
+  const el = document.getElementById("ver-now"); if (!el) return;
+  el.textContent = "v" + APP_NAME;
+}
+document.addEventListener("click", e => {
+  if (e.target.closest("#upd-btn") || e.target.closest("#ver-btn")) { e.preventDefault(); otaCheck(true); }
+});
 function showUpdateBar(j, needApk) {
   let el = document.getElementById("ota-bar");
   if (!el) { el = document.createElement("div"); el.id = "ota-bar"; document.body.appendChild(el); }
   el.style.cssText = "position:fixed;left:12px;right:12px;bottom:16px;z-index:99;background:#1b6ef3;color:#fff;border-radius:14px;padding:12px 14px;display:flex;align-items:center;gap:10px;box-shadow:0 6px 20px rgba(0,0,0,.4);font-size:14px";
   el.innerHTML = needApk
-    ? `<div style="flex:1"><b>새 버전 ${esc(j.name || "")}</b><br><span style="font-size:12px;opacity:.9">이번 업데이트는 새 APK 설치가 필요해요 (지우지 않고 덮어쓰기)</span></div><button id="ota-go" style="background:#fff;color:#1b6ef3;border:0;border-radius:10px;padding:8px 12px;font-weight:700">받기</button>`
-    : `<div style="flex:1"><b>새 버전 ${esc(j.name || "")} 준비 완료</b>${j.notes ? `<br><span style="font-size:12px;opacity:.9">${esc(j.notes)}</span>` : ""}</div><button id="ota-go" style="background:#fff;color:#1b6ef3;border:0;border-radius:10px;padding:8px 12px;font-weight:700">지금 적용</button>`;
-  el.querySelector("#ota-go").onclick = () => needApk ? (location.href = "https://github.com/sjh8522/stock-app/releases/download/app-latest/stock-lookup.apk") : window.Native.reloadApp();
+    ? `<div style="flex:1"><b>새 버전 ${esc(j.name || "")}</b><br><span style="font-size:12px;opacity:.9">새 APK 설치가 필요한 업데이트예요</span></div><button id="ota-go" style="background:#fff;color:#1b6ef3;border:0;border-radius:10px;padding:8px 12px;font-weight:700">받기</button><button id="ota-x" style="background:none;border:0;color:#fff;font-size:18px">×</button>`
+    : `<div style="flex:1"><b>새 버전 ${esc(j.name || "")} 준비 완료</b>${j.notes ? `<br><span style="font-size:12px;opacity:.9">${esc(j.notes)}</span>` : ""}</div><button id="ota-go" style="background:#fff;color:#1b6ef3;border:0;border-radius:10px;padding:8px 12px;font-weight:700">지금 업데이트</button><button id="ota-x" style="background:none;border:0;color:#fff;font-size:18px">×</button>`;
+  el.querySelector("#ota-go").onclick = () => otaCheck(true);
+  el.querySelector("#ota-x").onclick = () => el.remove();
 }
 
 /* ---------- 시작 ---------- */
@@ -1750,7 +1773,8 @@ renderFavs();
 if (!cfg || !cfg.appkey) showErr("#home-msg", new Error("NEED_KEY"));
 setHome("trade");
 restartPolling();
-setTimeout(otaCheck, 3000);
+renderVersion();
+setTimeout(() => otaCheck(false), 3000);
 }
 </script>
 </body>

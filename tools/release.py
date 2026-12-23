@@ -11,6 +11,7 @@ code = int(re.search(r"versionCode (\d+)", g).group(1)) + 1
 g = re.sub(r"versionCode \d+", f"versionCode {code}", g); g = re.sub(r"versionName '[^']*'", f"versionName '{name}'", g)
 G.write_text(g, encoding="utf-8")
 h = re.sub(r"const APP_V = \d+;", f"const APP_V = {code};", H.read_text(encoding="utf-8"))
+h = re.sub(r'const APP_NAME = "[^"]*";', f'const APP_NAME = "{name}";', h)
 H.write_text(h, encoding="utf-8")
 D.mkdir(parents=True, exist_ok=True); (D / "index.html").write_text(h, encoding="utf-8")
 vf = D / "version.json"; old = json.loads(vf.read_text()) if vf.exists() else {}
