@@ -10,11 +10,28 @@ android {
         applicationId 'com.trendscan.stock'
         minSdk 24
         targetSdk 34
-        versionCode 39
-        versionName '3.18'
+        versionCode 40
+        versionName '3.19'
+    }
+
+    // 고정 서명 키 (GitHub Secret ANDROID_KEYSTORE_B64 가 있으면 빌드 때 stock.keystore 로 풀림)
+    // → 서명이 매번 같아서 새 APK 를 지우지 않고 덮어써서 설치 가능
+    def ks = file('stock.keystore')
+    signingConfigs {
+        fixed {
+            if (ks.exists()) {
+                storeFile ks
+                storePassword System.getenv('KS_PASS') ?: ''
+                keyAlias 'stock'
+                keyPassword System.getenv('KS_PASS') ?: ''
+            }
+        }
     }
 
     buildTypes {
+        debug {
+            if (ks.exists()) signingConfig signingConfigs.fixed
+        }
         release {
             minifyEnabled false
         }

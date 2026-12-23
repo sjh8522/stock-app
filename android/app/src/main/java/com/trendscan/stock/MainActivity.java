@@ -2,6 +2,7 @@ package com.trendscan.stock;
 
 import android.app.Activity;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.graphics.Color;
 import android.net.Uri;
 import android.os.Bundle;
@@ -17,6 +18,9 @@ import androidx.webkit.WebViewAssetLoader;
 import org.json.JSONObject;
 
 import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.HttpURLConnection;
@@ -41,6 +45,11 @@ public class MainActivity extends Activity {
     };
 
     private WebView web;
+    // 앱 안 업데이트: 화면(index.html)만 바뀐 업데이트는 내려받아 files/ota/index.html 로 대신 띄움
+    private File otaFile;
+    private SharedPreferences otaPrefs;
+    private int builtVersion = 0;
+    private boolean useOta = false;
     private final ExecutorService pool = Executors.newFixedThreadPool(4);
 
     @Override
@@ -48,6 +57,20 @@ public class MainActivity extends Activity {
         super.onCreate(savedInstanceState);
         getWindow().setStatusBarColor(Color.parseColor("#0f1115"));
         getWindow().setNavigationBarColor(Color.parseColor("#0f1115"));
+
+        otaFile = new File(new File(getFilesDir(), "ota"), "index.html");
+        otaPrefs = getSharedPreferences("ota", MODE_PRIVATE);
+        try { builtVersion = getPackageManager().getPackageInfo(getPackageName(), 0).versionCode; } catch (Exception ignored) { }
+        int otaV = otaPrefs.getInt("v", 0);
+        if (otaV > builtVersion && otaFile.exists()) {
+            // 지난번에 새 화면이 정상 시작 확인을 못 받았으면(실패) 버리고 기본 화면으로
+            if (!otaPrefs.getBoolean("ok", false) && otaPrefs.getInt("tries", 0) >= 1) {
+                otaFile.delete(); otaPrefs.edit().putInt("bad", otaV).putInt("v", 0).apply();
+            } else {
+                useOta = true;
+                otaPrefs.edit().putInt("tries", otaPrefs.getInt("tries", 0) + 1).apply();
+            }
+        }
 
         final WebViewAssetLoader loader = new WebViewAssetLoader.Builder()
                 .addPathHandler("/assets/", new WebViewAssetLoader.AssetsPathHandler(this))
@@ -64,7 +87,11 @@ public class MainActivity extends Activity {
         web.setWebViewClient(new WebViewClient() {
             @Override
             public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
-                return loader.shouldInterceptRequest(request.getUrl());
+                Uri u = request.getUrl();
+                if (useOta && APP_HOST.equals(u.getHost()) && "/assets/www/index.html".equals(u.getPath())) {
+                    try { return new WebResourceResponse("text/html", "UTF-8", new FileInputStream(otaFile)); } catch (Exception ignored) { }
+                }
+                return loader.shouldInterceptRequest(u);
             }
 
             @Override
@@ -112,6 +139,38 @@ public class MainActivity extends Activity {
     }
 
     private class Bridge {
+        /** 지금 떠 있는 화면 버전 (내려받은 업데이트 또는 설치된 앱) */
+        @JavascriptInterface
+        public int otaVersion() { return useOta ? otaPrefs.getInt("v", builtVersion) : builtVersion; }
+
+        @JavascriptInterface
+        public int appVersion() { return builtVersion; }
+
+        @JavascriptInterface
+        public int otaBad() { return otaPrefs.getInt("bad", 0); }
+
+        /** 새 화면이 정상 시작됨 → 계속 사용 */
+        @JavascriptInterface
+        public void otaGood() { if (useOta) otaPrefs.edit().putBoolean("ok", true).putInt("tries", 0).apply(); }
+
+        /** 내려받은 새 화면 저장 (다음 시작부터 적용) */
+        @JavascriptInterface
+        public boolean otaSave(String html, int v) {
+            try {
+                if (v <= builtVersion || html == null || !html.contains("</html>")) return false;
+                File dir = otaFile.getParentFile(); if (dir != null) dir.mkdirs();
+                File tmp = new File(dir, "index.tmp");
+                try (FileOutputStream fo = new FileOutputStream(tmp)) { fo.write(html.getBytes(StandardCharsets.UTF_8)); }
+                if (!tmp.renameTo(otaFile)) { otaFile.delete(); if (!tmp.renameTo(otaFile)) return false; }
+                otaPrefs.edit().putInt("v", v).putBoolean("ok", false).putInt("tries", 0).apply();
+                return true;
+            } catch (Exception e) { return false; }
+        }
+
+        /** 저장한 새 화면으로 다시 시작 */
+        @JavascriptInterface
+        public void reloadApp() { runOnUiThread(() -> recreate()); }
+
         @JavascriptInterface
         public void request(final String id, final String method, final String url,
                             final String headersJson, final String body) {

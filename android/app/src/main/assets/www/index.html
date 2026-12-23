@@ -1715,11 +1715,42 @@ $("#s-save").addEventListener("click", async () => {
   } catch (e) { showErr("#s-msg", e); }
 });
 
+/* ---------- 앱 안 자동 업데이트 ----------
+   화면·기능(index.html)만 바뀐 업데이트는 GitHub docs/app/ 에서 내려받아 다음 시작부터 적용 (앱 삭제·재설치 없음)
+   네이티브 기능이 필요한 업데이트는 version.json 의 minApp 으로 막고 APK 설치 안내 */
+const APP_V = 40;   // tools/release.py 가 versionCode 와 맞춤
+const OTA_BASE = "https://raw.githubusercontent.com/sjh8522/stock-app/main/docs/app/";
+async function otaCheck() {
+  if (!window.Native || !window.Native.otaSave) return;
+  try { window.Native.otaGood(); } catch (e) {}
+  try {
+    const cur = window.Native.otaVersion();
+    const r = await http("GET", OTA_BASE + "version.json?t=" + Date.now(), {}, "");
+    if (r.status !== 200) return;
+    const j = JSON.parse(r.text);
+    if (!j.v || j.v <= cur || j.v === window.Native.otaBad()) return;
+    if (j.minApp && window.Native.appVersion() < j.minApp) { showUpdateBar(j, true); return; }
+    const h = await http("GET", OTA_BASE + "index.html?t=" + Date.now(), {}, "");
+    if (h.status !== 200 || !h.text.includes("const APP_V = " + j.v + ";") || !h.text.includes("</html>")) return;
+    if (window.Native.otaSave(h.text, j.v)) showUpdateBar(j, false);
+  } catch (e) {}
+}
+function showUpdateBar(j, needApk) {
+  let el = document.getElementById("ota-bar");
+  if (!el) { el = document.createElement("div"); el.id = "ota-bar"; document.body.appendChild(el); }
+  el.style.cssText = "position:fixed;left:12px;right:12px;bottom:16px;z-index:99;background:#1b6ef3;color:#fff;border-radius:14px;padding:12px 14px;display:flex;align-items:center;gap:10px;box-shadow:0 6px 20px rgba(0,0,0,.4);font-size:14px";
+  el.innerHTML = needApk
+    ? `<div style="flex:1"><b>새 버전 ${esc(j.name || "")}</b><br><span style="font-size:12px;opacity:.9">이번 업데이트는 새 APK 설치가 필요해요 (지우지 않고 덮어쓰기)</span></div><button id="ota-go" style="background:#fff;color:#1b6ef3;border:0;border-radius:10px;padding:8px 12px;font-weight:700">받기</button>`
+    : `<div style="flex:1"><b>새 버전 ${esc(j.name || "")} 준비 완료</b>${j.notes ? `<br><span style="font-size:12px;opacity:.9">${esc(j.notes)}</span>` : ""}</div><button id="ota-go" style="background:#fff;color:#1b6ef3;border:0;border-radius:10px;padding:8px 12px;font-weight:700">지금 적용</button>`;
+  el.querySelector("#ota-go").onclick = () => needApk ? (location.href = "https://github.com/sjh8522/stock-app/releases/download/app-latest/stock-lookup.apk") : window.Native.reloadApp();
+}
+
 /* ---------- 시작 ---------- */
 renderFavs();
 if (!cfg || !cfg.appkey) showErr("#home-msg", new Error("NEED_KEY"));
 setHome("trade");
 restartPolling();
+setTimeout(otaCheck, 3000);
 }
 </script>
 </body>
