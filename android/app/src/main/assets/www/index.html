@@ -501,37 +501,38 @@ function hzTags(x, dKey) {
   add("스캘핑", hzState.T[x.code]); add("단타", hzState.m[x.code]); add("단기", dKey); add("중기", x.w && x.w.k); add("장기", x.m && x.m.k);
   return t.join("");
 }
+let rowHz = "D";   // 목록 줄을 어느 기준으로 그릴지 (매매 가능 탭의 기준 버튼일 때만 바뀜 · 조건 검색·관심 종목은 늘 일봉)
 const tagHtml = x => {
   const gt = gapToday(x);
   const gapT = (gt === "up" ? `<span class="tag gu">갭상승</span>` : gt === "down" ? `<span class="tag gd">갭하락</span>` : "")
     + (x.gapUp ? `<span class="tag gap">위 갭 +${x.gapUp.dist}%</span>` : ""), downT = x.down ? `<span class="tag">하락추세</span>` : "";
-  const cl = hz === "D" && scan ? classify(x) : null, k = hz !== "D" ? hzKey[x.code] : cl ? cl.key : "";
-  const A = cl && (cl.g || (cl.lc && cl.lc.g)), strongT = (hz === "D" ? A && A.strong && k === "buy" : hzStrong[x.code]) ? `<span class="tag strong">🔥 강력추천</span>` : "";
-  const hzT = k === "buy" || k === "wait" || k === "sell" ? hzTags(x, hz === "D" ? k : classify(x).key) : "";
+  const cl = rowHz === "D" && scan ? classify(x) : null, k = rowHz !== "D" ? hzKey[x.code] : cl ? cl.key : "";
+  const A = cl && (cl.g || (cl.lc && cl.lc.g)), strongT = (rowHz === "D" ? A && A.strong && k === "buy" : hzStrong[x.code]) ? `<span class="tag strong">🔥 강력추천</span>` : "";
+  const hzT = k === "buy" || k === "wait" || k === "sell" ? hzTags(x, rowHz === "D" ? k : classify(x).key) : "";
   // RSI(14): 확인된 한국투자증권 일봉(+현재가) → 없으면 스캔 종가(+현재가) → 없으면 스캔 값
   let rv = NaN;
-  if (hz === "D") {
+  if (rowHz === "D") {
     const vv = verified[x.code], pl = live[x.code];
     if (vv && vv.bars) rv = rsiLast(withLive(vv.bars, pl ? pl.price : undefined));
     else if (x.cx && pl && liveDay()) rv = rsiLast(x.cx.concat(pl.price));
     else if (x.rsi != null) rv = x.rsi;
   }
   let dnow = false;
-  if (hz === "D") {
+  if (rowHz === "D") {
     const vv = verified[x.code], pl = live[x.code];
     const cc = vv && vv.bars ? withLive(vv.bars, pl ? pl.price : undefined) : x.cx && x.cx.length > 70 ? x.cx.concat(pl && liveDay() ? pl.price : []) : null;
     if (cc) { const da = downArr(cc); dnow = da[da.length - 1]; } else dnow = !!x.dn;
   }
   lastHzT = hzT + rsiTag(rv) + (dnow ? `<span class="tag" style="background:rgba(156,39,176,.2);color:#d39bff">하락 구간 · 더 떨어질 가능성 큼</span>` : "");
-  const xn = hz === "D" ? (MODES[mode].exit === "mid" ? "검정선" : "파랑선") : "파랑선";
-  return strongT + (({ buy: `<span class="tag buy">상승 확인 매수</span>`, sell: `<span class="tag sell">${xn} 매도</span>`, wait: `<span class="tag near adm">매수선 이탈</span>`, hold: `<span class="tag near">보유 구간</span>` })[k] || "") + gapT + downT;
+  const xn = rowHz === "D" ? (MODES[mode].exit === "mid" ? "검정선" : "파랑선") : "파랑선";
+  return strongT + (({ buy: `<span class="tag buy">매수 신호</span>`, sell: `<span class="tag sell">매도 신호</span>`, wait: `<span class="tag near">매수 대기</span>`, hold: `<span class="tag near">보유 구간</span>` })[k] || "") + gapT + downT;
 };
 let lastHzT = "";
 const tagScan = x => "";
 function stockRow(x, info, p) {
   const price = p ? p.price : x.price, chg = p ? p.rate : x.change, cls = chg > 0 ? "up" : chg < 0 ? "down" : "flat";
   return `<div class="item" data-code="${esc(x.code)}"><div><div class="nm">${esc(x.name)}${tagHtml(x)}</div><div class="cd">${esc(x.code)} · ${esc(x.market)}</div>${lastHzT ? `<div style="margin:3px 0 0 -4px">${lastHzT}</div>` : ""}${info ? `<div class="info">${info}</div>` : ""}</div>
-    <div class="r"><div class="p">${won(price)}</div><div class="c ${cls}">${chg > 0 ? "+" : ""}${(+chg).toFixed(2)}%</div>${hz === "D" ? winBadge(x.code) : ""}</div></div>`;   // 현재가 위 · 승률 아래
+    <div class="r"><div class="p">${won(price)}</div><div class="c ${cls}">${chg > 0 ? "+" : ""}${(+chg).toFixed(2)}%</div>${rowHz === "D" ? winBadge(x.code) : ""}</div></div>`;   // 현재가 위 · 승률 아래
 }
 // 이 종목 매매 신호 승률 (종목 화면과 같은 한국투자증권 일봉 약 1.2~1.6년으로 계산)
 /* 승률 표시: 종목별 과거 성적(2~4회)은 다음 결과를 전혀 맞히지 못했어요 (backtest/winpred.py — 과거 75%↑ 종목도 0~40% 종목도 실제 승률 65%로 같음).
@@ -813,12 +814,14 @@ function hzGroups(mode) {
 function renderHzTrade() {
   $("#trade-meta").style.display = "none";
   const g = hzGroups(hz);
+  rowHz = hz; try {
   const sec = (id, t, sub, arr, max) => `<div class="sec ${secOpen[id] ? "open" : ""}" data-sec="${id}">${t}<span><span class="adm">${sub} </span>${arr.length}</span><span class="arw">▾</span></div>`
     + (!secOpen[id] ? "" : arr.length ? arr.slice(0, max).map(([x, info]) => stockRow(x, info, live[x.code])).join("") : `<div class="empty" style="padding:12px">해당 종목 없음</div>`);
   $("#trade-list").innerHTML = hz === "F"
     ? sec("buy", "① 수급 매수", "거래량 5배↑ + 가격 상승", g.buy, 40) + sec("sell", "② 수급 매도", "거래량 5배↑ + 가격 하락", g.sell, 40) + sec("wait", "③ 수급 유입", "거래량 3배↑", g.wait, 40)
     : sec("buy", "① 매수 신호", "두 번째 바닥 상승 확인", g.buy, 50) + sec("sell", "② 매도 신호", "파랑선 위", g.sell, 50)
       + sec("wait", "③ 매수 대기", "매수선 이탈 · 상승 확인 대기", g.wait, 50) + sec("near", "④ 감시 중", hz === "W" || hz === "M" ? `매수선 위 ${WATCH_PCT}% 이내` : "그 밖의 후보", g.near, 40);
+  } finally { rowHz = "D"; }
 }
 
 /* ---------- 실시간 시세 일괄 조회 (관심종목 멀티시세 API, 1회 30종목) ---------- */
@@ -1719,8 +1722,8 @@ $("#s-save").addEventListener("click", async () => {
 /* ---------- 앱 안 자동 업데이트 ----------
    화면·기능(index.html)만 바뀐 업데이트는 GitHub docs/app/ 에서 내려받아 다음 시작부터 적용 (앱 삭제·재설치 없음)
    네이티브 기능이 필요한 업데이트는 version.json 의 minApp 으로 막고 APK 설치 안내 */
-const APP_V = 41;   // tools/release.py 가 versionCode 와 맞춤 (v3.19 의 확인 방식과 같은 형식 유지)
-const APP_NAME = "3.20";
+const APP_V = 42;   // tools/release.py 가 versionCode 와 맞춤 (v3.19 의 확인 방식과 같은 형식 유지)
+const APP_NAME = "3.21";
 const OTA_BASE = "https://raw.githubusercontent.com/sjh8522/stock-app/main/docs/app/";
 let otaState = { ready: null, apk: null };   // ready: 내려받은 새 버전 정보, apk: 새 APK 필요한 버전 정보
 async function otaCheck(manual) {
