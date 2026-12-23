@@ -189,7 +189,7 @@
     <div class="hseg" id="hseg"><button data-home="trade" class="on">매매 가능</button><button data-home="cond">조건 검색</button><button data-home="fav">관심 종목</button></div>
     <div id="home-trade">
       <div class="chips" id="hz"></div><div class="chips" id="hz-sub"></div>
-      <div class="sub" id="hz-meta" style="margin:10px 18px 0"></div>
+      <div class="sub adm" id="hz-meta" style="margin:10px 18px 0"></div>
       <div class="sub" id="trade-meta" style="margin:12px 18px 0"></div>
       <div id="trade-list" class="list"></div>
     </div>
@@ -659,7 +659,7 @@ function renderTrade() {
   $("#trade-meta").innerHTML = `${esc(scan.updated)} 스캔 · ${scan.scanned.toLocaleString()}종목 중 자동 선별${scanExDown ? " · 하락추세 제외" : ""}<br>`
     + (on ? `<span style="color:var(--up)">● 장중 자동 감시 중</span> · 1분마다 실시간 가격으로 다시 확인` : "장 마감 · 다음 장중에 실시간 자동 감시")
     + ` · ${MODES[mode].name}: 검증(2021~) 승률 ${MODES[mode].test[0]}% · 거래당 ${MODES[mode].test[1] >= 0 ? "+" : ""}${MODES[mode].test[1]}%`;
-  const sec = (id, t, sub, arr, max) => `<div class="sec ${secOpen[id] ? "open" : ""}" data-sec="${id}">${t}<span>${sub} ${arr.length}</span><span class="arw">▾</span></div>`
+  const sec = (id, t, sub, arr, max) => `<div class="sec ${secOpen[id] ? "open" : ""}" data-sec="${id}">${t}<span><span class="adm">${sub} </span>${arr.length}</span><span class="arw">▾</span></div>`
     + (!secOpen[id] ? "" : arr.length ? arr.slice(0, max).map(([x, info]) => stockRow(x, info, live[x.code])).join("") : `<div class="empty" style="padding:12px">해당 종목 없음</div>`);
   const M = MODES[mode], xn = M.exit === "tp" ? `+${M.tp}% 목표가` : M.exit === "mid" ? "검정선" : "파랑선";
   const buySub = (on ? "실시간 · " : scan.intraday ? `장중 ${esc(scan.updated.slice(11, 16))} 스캔 · ` : "") + (M.sec ? "두 번째 바닥 상승 확인" : "빨강선 이탈 후 반등") + (M.mkt ? " · 급락장" : "");
@@ -805,7 +805,7 @@ function hzGroups(mode) {
 function renderHzTrade() {
   $("#trade-meta").style.display = "none";
   const g = hzGroups(hz);
-  const sec = (id, t, sub, arr, max) => `<div class="sec ${secOpen[id] ? "open" : ""}" data-sec="${id}">${t}<span>${sub} ${arr.length}</span><span class="arw">▾</span></div>`
+  const sec = (id, t, sub, arr, max) => `<div class="sec ${secOpen[id] ? "open" : ""}" data-sec="${id}">${t}<span><span class="adm">${sub} </span>${arr.length}</span><span class="arw">▾</span></div>`
     + (!secOpen[id] ? "" : arr.length ? arr.slice(0, max).map(([x, info]) => stockRow(x, info, live[x.code])).join("") : `<div class="empty" style="padding:12px">해당 종목 없음</div>`);
   $("#trade-list").innerHTML = hz === "F"
     ? sec("buy", "① 수급 매수", "거래량 5배↑ + 가격 상승", g.buy, 40) + sec("sell", "② 수급 매도", "거래량 5배↑ + 가격 하락", g.sell, 40) + sec("wait", "③ 수급 유입", "거래량 3배↑", g.wait, 40)
@@ -1295,9 +1295,9 @@ function renderEnv() {
     const h = g.hist;
     $("#d-bands").innerHTML = `<div><span>파랑(매도)</span><b style="color:#5aa0ff">${won(g.u)}</b></div><div><span>검정(대기)</span><b style="color:var(--text)">${won(g.m)}</b></div><div><span>빨강(매수)</span><b style="color:#ff6b78">${won(g.d)}</b></div>`;
     $("#d-sigbox").innerHTML = `<div class="sb-h">매매 신호<span class="sig ${g.key}">${g.label}</span>${g.strong ? `<span class="tag strong" style="margin-left:6px">🔥 강력추천</span>` : ""}</div>
-      <div class="sb-why">${esc(g.why)}</div>
+      <div class="sb-why adm">${esc(g.why)}</div>
       <div class="sb-row"><span>하단</span><b>${won(g.d)}</b></div>${g.downNow ? `<div class="sb-row"><span style="color:#d39bff">하락 구간</span><b style="color:#d39bff">더 떨어질 가능성 큼</b></div>` : ""}<div class="sb-row"><span>RSI(14)</span><b style="color:${cur.rsi <= RSI_BUY ? "var(--up)" : cur.rsi >= RSI_SELL ? "#7fb0ff" : "var(--text)"}">${Number.isFinite(cur.rsi) ? cur.rsi.toFixed(0) : "-"}${cur.rsi <= RSI_BUY ? " 매수 후보" : cur.rsi >= RSI_SELL ? " 매도 후보" : ""}</b></div><div class="sb-row"><span>현재가</span><b>${won(g.px)}</b></div>
-      ${horizonHtml(g)}${gapCompact()}<button class="sb-lock" data-pin="${adminOn ? "lock" : "open"}">${adminOn ? "🔓 잠그기" : "🔒 제작자 설정"}</button>`;
+      <div class="adm">${horizonHtml(g)}${gapCompact()}</div><button class="sb-lock" data-pin="${adminOn ? "lock" : "open"}">${adminOn ? "🔓 잠그기" : "🔒 제작자 설정"}</button>`;
     body = "";
     $("#d-sig").innerHTML = `<span class="sig sigbig ${g.key}">${g.label}</span>`;
   }
