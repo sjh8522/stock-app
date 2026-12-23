@@ -125,7 +125,7 @@
   .tag.sell { background:rgba(49,130,246,.18); color:#7fb0ff; }
   .pp { display:block; margin-top:3px; color:var(--sub); }
   .pp b { font-weight:700; }
-  body:not(.admin) .adm { display:none; }   /* 신호 설명 문구는 제작자만 */
+  body:not(.admin) .adm { display:none; } body.admin .usr { display:none; }   /* 신호 설명 문구는 제작자만 */
   .tag.strong { background:linear-gradient(90deg,#ff5a5f,#ff9f43); color:#fff; font-weight:800; }
   .tag.hzt { background:transparent; border:1px solid #3a404c; color:#c9ced8; }
   .tag.gu { background:rgba(240,68,82,.12); color:#ff8a94; } .tag.gd { background:rgba(49,130,246,.14); color:#7fb0ff; }
@@ -574,10 +574,17 @@ function classify(x) {
   const S = x.md && x.md[mode];
   return { key: S && S.k ? S.k : "near", S };
 }
+// 장중인데 거래량 0 · 시가 0 = 거래정지 (09:05 이후)
+function isHalted(code) {
+  const p = live[code]; if (!p || !marketOpen()) return false;
+  const t = kstNow(), hm = t.getUTCHours() * 100 + t.getUTCMinutes();
+  return hm >= 905 && !p.vol && !p.open;
+}
 function tradeGroups() {
   const on = liveDay(), M = MODES[mode];
   const pool = scan.stocks.filter(x => {
     if (scanExDown && x.down && !favs.includes(x.code)) return false;
+    if (isHalted(x.code)) return false;                       // 거래정지 종목 제외
     if (x.lists.length || favs.includes(x.code)) return true;
     const L = on ? liveCheck(x) : null;                       // 장중 실시간: 스캔엔 없었지만 지금 조건이 된 종목도 포함
     return !!(L && (L.bounce || L.breach || L.dist <= WATCH_PCT));
@@ -877,7 +884,7 @@ function renderCond() {
     }
     return cond.sig === "signal" ? x.signal : cond.sig === "sell" ? x.over : x.lists.includes(cond.sig);
   };
-  let list = scan.stocks.filter(x => !(scanExDown && x.down) && sigOk(x)
+  let list = scan.stocks.filter(x => !(scanExDown && x.down) && !isHalted(x.code) && sigOk(x)
     && (cond.mkt === "all" || x.market === cond.mkt)
     && (cond.px === "all" || (cond.px === "lt1" ? px(x) < 1e4 : cond.px === "1to10" ? px(x) >= 1e4 && px(x) < 1e5 : px(x) >= 1e5))
     && (!q || x.name.toLowerCase().includes(q) || x.code.startsWith(q)));
@@ -984,9 +991,9 @@ function renderHl() {
   const stop = px - 2 * tr / 14;
   const g = comboAnalyze(b, cur.live && cur.live.price), h = g && g.hist;
   el.innerHTML = `<div class="hl"><div class="hl-row"><span>손절 참고가</span><b>${won(stop)}원</b></div>
-      <div class="hl-note">현재가−ATR×2 · ${((stop / px - 1) * 100).toFixed(1)}%</div></div>
+      <div class="hl-note"><span class="adm">현재가−ATR×2 · </span>${((stop / px - 1) * 100).toFixed(1)}%</div></div>
     <div class="hl"><div class="hl-row"><span>이 종목 매매 신호 성적</span><b>${h ? `승률 <em style="color:${h.win >= 50 ? "var(--up)" : "var(--down)"}">${h.win.toFixed(0)}%</em>` : "기록 없음"}</b></div>
-      <div class="hl-note">최근 ${(b.length / 250).toFixed(1)}년 · ${h ? `신호 ${h.n}회 · 평균 <b style="color:${h.avg >= 0 ? "var(--up)" : "var(--down)"}">${h.avg >= 0 ? "+" : ""}${h.avg.toFixed(1)}%</b>` : "완료된 신호 없음"}</div></div>`;
+      <div class="hl-note adm">최근 ${(b.length / 250).toFixed(1)}년 · ${h ? `신호 ${h.n}회 · 평균 <b style="color:${h.avg >= 0 ? "var(--up)" : "var(--down)"}">${h.avg >= 0 ? "+" : ""}${h.avg.toFixed(1)}%</b>` : "완료된 신호 없음"}</div></div>`;
 }
 function renderTrend() {
   renderHl();
@@ -1246,7 +1253,7 @@ function renderPred() {
   const atr = tr / 14, px = c[i], b = bars[i], H = Math.max(b.h, px), Lw = Math.min(b.l, px), P = (H + Lw + px) / 3;
   const pv = { S2: P - (H - Lw), S1: 2 * P - H, P, R1: 2 * P - Lw, R2: P + (H - Lw) };
   const pct = v => `${v >= px ? "+" : ""}${((v / px - 1) * 100).toFixed(1)}%`;
-  const rowp = (k, v, col, note) => `<div class="env-row"><span>${k}${note ? `<div class="sub" style="font-size:12px">${note}</div>` : ""}</span><b style="color:${col};font-variant-numeric:tabular-nums;text-align:right;white-space:nowrap">${won(v)}원<div class="sub" style="font-size:12px;font-weight:400">${pct(v)}</div></b></div>`;
+  const rowp = (k, v, col, note) => `<div class="env-row"><span>${k}${note ? `<div class="sub adm" style="font-size:12px">${note}</div>` : ""}</span><b style="color:${col};font-variant-numeric:tabular-nums;text-align:right;white-space:nowrap">${won(v)}원<div class="sub" style="font-size:12px;font-weight:400">${pct(v)}</div></b></div>`;
   const bt = LIMIT_BT;
   const L = cur.live, cls = L ? (L.rate > 0 ? "up" : L.rate < 0 ? "down" : "flat") : "flat";
   const nowLine = `<div class="pnow"><span>현재가</span><b class="${cls}">${won(px)}원</b>${L ? `<em class="${cls}">${L.chg > 0 ? "▲" : L.chg < 0 ? "▼" : ""} ${won(Math.abs(L.chg))} (${L.rate > 0 ? "+" : ""}${L.rate.toFixed(2)}%)</em>` : ""}</div>`;
@@ -1258,11 +1265,11 @@ function renderPred() {
     ${rowp("손절가", ebuy * (1 - (MC.stop || 10) / 100), "var(--sub)", `예상 매수가 대비 −${MC.stop || 10}% · 종가가 이 아래면 다음 날 매도 · 손절로 끝나는 경우 약 ${100 - CB.hit}%`)}
     <div class="adm">${rowp("내일 빨강선·볼린저 도달가", pBuy, "var(--sub)", "내일 종가가 이 가격 이하면 이탈")}${rowp("내일 매도선 도달가", xLine, "var(--sub)", "")}</div>`
     + `
-    <div class="env-row"><span>내일 예상 변동 범위<div class="sub" style="font-size:12px">현재가 ± ATR(14)</div></span><b style="text-align:right;font-variant-numeric:tabular-nums">${won(px - atr)} ~ ${won(px + atr)}원<div class="sub" style="font-size:12px;font-weight:400">±${(atr / px * 100).toFixed(1)}%</div></b></div>
+    <div class="env-row"><span>내일 예상 변동 범위<div class="sub adm" style="font-size:12px">현재가 ± ATR(14)</div></span><b style="text-align:right;font-variant-numeric:tabular-nums">${won(px - atr)} ~ ${won(px + atr)}원<div class="sub" style="font-size:12px;font-weight:400">±${(atr / px * 100).toFixed(1)}%</div></b></div>
     <div class="bands" style="grid-template-columns:repeat(5,minmax(0,1fr));margin-top:10px">${Object.entries(pv).map(([k, v]) => `<div>${k === "P" ? "피벗" : k}<b style="font-size:13px;color:${k[0] === "S" ? "var(--up)" : k[0] === "R" ? "var(--down)" : "var(--text)"}">${won(v)}</b></div>`).join("")}</div>
-    <div class="sub" style="font-size:12px">S1·S2 = 내일 지지(매수 참고), R1·R2 = 내일 저항(매도 참고)</div>
-    <div class="sub" style="margin-top:8px">${MODES[mode].name} · Envelope 기간 ${MC.n}일 · 상단 +${MC.up}% · 하단 −${MC.dn}% (종가 기준)</div>
-    <div class="sub" style="margin-top:6px;font-size:12px">예상 가격은 "이 가격에 오면 신호가 나는 자리"를 계산한 값이에요. 실제로 그 가격까지 움직인다는 보장은 아닙니다.</div>`;
+    <div class="sub adm" style="font-size:12px">S1·S2 = 내일 지지(매수 참고), R1·R2 = 내일 저항(매도 참고)</div>
+    <div class="sub adm" style="margin-top:8px">${MODES[mode].name} · Envelope 기간 ${MC.n}일 · 상단 +${MC.up}% · 하단 −${MC.dn}% (종가 기준)</div>
+    <div class="sub adm" style="margin-top:6px;font-size:12px">예상 가격은 "이 가격에 오면 신호가 나는 자리"를 계산한 값이에요. 실제로 그 가격까지 움직인다는 보장은 아닙니다.</div>`;
 }
 function renderLegend() {
   const items = [["price", "캔들", "#eceef2"], ...MAS.map(([p, c]) => ["ma" + p, p + "일선", c]), ["rsi", "RSI", "#f5c518"]];   // Envelope·볼린저·갭 범례는 숨김
@@ -1296,7 +1303,7 @@ function renderEnv() {
     $("#d-bands").innerHTML = `<div><span>파랑(매도)</span><b style="color:#5aa0ff">${won(g.u)}</b></div><div><span>검정(대기)</span><b style="color:var(--text)">${won(g.m)}</b></div><div><span>빨강(매수)</span><b style="color:#ff6b78">${won(g.d)}</b></div>`;
     $("#d-sigbox").innerHTML = `<div class="sb-h">매매 신호<span class="sig ${g.key}">${g.label}</span>${g.strong ? `<span class="tag strong" style="margin-left:6px">🔥 강력추천</span>` : ""}</div>
       <div class="sb-why adm">${esc(g.why)}</div>
-      <div class="sb-row"><span>하단</span><b>${won(g.d)}</b></div>${g.downNow ? `<div class="sb-row"><span style="color:#d39bff">하락 구간</span><b style="color:#d39bff">더 떨어질 가능성 큼</b></div>` : ""}<div class="sb-row"><span>RSI(14)</span><b style="color:${cur.rsi <= RSI_BUY ? "var(--up)" : cur.rsi >= RSI_SELL ? "#7fb0ff" : "var(--text)"}">${Number.isFinite(cur.rsi) ? cur.rsi.toFixed(0) : "-"}${cur.rsi <= RSI_BUY ? " 매수 후보" : cur.rsi >= RSI_SELL ? " 매도 후보" : ""}</b></div><div class="sb-row"><span>현재가</span><b>${won(g.px)}</b></div>
+      <div class="sb-row"><span>하단</span><b>${won(g.d)}</b></div>${g.downNow ? `<div class="sb-row"><span style="color:#d39bff">하락 구간</span><b style="color:#d39bff">더 떨어질 가능성 큼</b></div>` : ""}<div class="sb-row"><span><span class="adm">RSI(14)</span><span class="usr">과열 지표</span></span><b style="color:${cur.rsi <= RSI_BUY ? "var(--up)" : cur.rsi >= RSI_SELL ? "#7fb0ff" : "var(--text)"}"><span class="adm">${Number.isFinite(cur.rsi) ? cur.rsi.toFixed(0) : "-"}</span>${cur.rsi <= RSI_BUY ? " 매수 후보" : cur.rsi >= RSI_SELL ? " 매도 후보" : `<span class="usr">보통</span>`}</b></div><div class="sb-row"><span>현재가</span><b>${won(g.px)}</b></div>
       <div class="adm">${horizonHtml(g)}${gapCompact()}</div><button class="sb-lock" data-pin="${adminOn ? "lock" : "open"}">${adminOn ? "🔓 잠그기" : "🔒 제작자 설정"}</button>`;
     body = "";
     $("#d-sig").innerHTML = `<span class="sig sigbig ${g.key}">${g.label}</span>`;
