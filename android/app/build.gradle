@@ -10,8 +10,8 @@ android {
         applicationId 'com.trendscan.stock'
         minSdk 24
         targetSdk 34
-        versionCode 44
-        versionName '3.23'
+        versionCode 45
+        versionName '3.24'
     }
 
     // 고정 서명 키 (GitHub Secret ANDROID_KEYSTORE_B64 가 있으면 빌드 때 stock.keystore 로 풀림)
