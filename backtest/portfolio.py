@@ -58,9 +58,12 @@ def analyze(args):
         out["기존"] = trades(o, h, c, dates, sh(e14) & bull & sec, ok, start, score, ex=c >= np.nan_to_num(m14 * 1.08, nan=1e18))
     return out
 
-def run(tr, K):
-    tr = sorted(tr, key=lambda t: (t[0], t[3]))          # 날짜순, 같은 날은 많이 빠진 순
-    cash, held, eq_hist, taken = 1.0, [], [], 0
+def run(tr, K, order="deep"):
+    import random
+    rnd = random.Random(7)
+    key = {"deep": lambda t: (t[0], t[3]), "shallow": lambda t: (t[0], -t[3]), "random": lambda t: (t[0], rnd.random())}[order]
+    tr = sorted(tr, key=key)
+    cash, held, eq_hist, taken, rs = 1.0, [], [], 0, []
     by_day = {}
     for t in tr: by_day.setdefault(t[0], []).append(t)
     days = sorted(set([t[0] for t in tr] + [t[1] for t in tr]))
@@ -73,7 +76,7 @@ def run(tr, K):
             amt = equity / K
             if amt > cash: amt = cash
             if amt <= 0: break
-            cash -= amt; held.append((t[1], amt, t[2])); taken += 1
+            cash -= amt; held.append((t[1], amt, t[2])); taken += 1; rs.append(t[2])
         eq_hist.append((dday, cash + sum(p[1] for p in held)))
     eq = pd.Series([e for _, e in eq_hist], index=pd.to_datetime([d for d, _ in eq_hist]))
     yearly = eq.resample("YE").last(); yr = (yearly / yearly.shift(1).fillna(1.0) - 1) * 100
@@ -83,7 +86,7 @@ def run(tr, K):
     e21 = eq[eq.index >= "2021-01-01"]; base = eq[eq.index < "2021-01-01"].iloc[-1] if (eq.index < "2021-01-01").any() else 1.0
     y21 = (e21.index[-1] - pd.Timestamp("2021-01-01")).days / 365.25
     cagr21 = ((e21.iloc[-1] / base) ** (1 / y21) - 1) * 100
-    return {"final": round(float(eq.iloc[-1]), 2), "cagr": round(cagr, 1), "cagr21": round(cagr21, 1), "mdd": round(float(mdd), 1), "trades": taken,
+    return {"avg_taken": round(float(np.mean(rs)) * 100, 2), "avg_all": round(float(np.mean([t[2] for t in tr])) * 100, 2), "final": round(float(eq.iloc[-1]), 2), "cagr": round(cagr, 1), "cagr21": round(cagr21, 1), "mdd": round(float(mdd), 1), "trades": taken,
             "yearly": {str(k.year): round(float(v), 1) for k, v in yr.items()}}
 
 def main():
@@ -93,11 +96,13 @@ def main():
         for res in ex.map(analyze, data, chunksize=20):
             for k, v in res.items(): allt.setdefault(k, []).extend(v)
     res = {}
-    L = ["| 방식 | 동시 보유 | 10년 뒤 원금 배수 | 연평균(전체) | 연평균(2021~) | 최대 낙폭(실현 기준) | 실제 매매 수 |", "|" + "---|" * 7]
+    L = ["| 방식 | 고르는 순서 | 동시 보유 | 10년 뒤 원금 배수 | 연평균(전체) | 연평균(2021~) | 최대 낙폭 | 매매 수 | 산 거래 평균 | 전체 신호 평균 |", "|" + "---|" * 10]
+    ON = {"deep": "많이 빠진 순", "shallow": "덜 빠진 순", "random": "무작위"}
     for k, tr in allt.items():
-        for K in (5, 10, 20):
-            s = run(tr, K); res[f"{k}|{K}"] = s
-            L.append(f"| {k} | {K}종목 | {s['final']}배 | {s['cagr']}% | {s['cagr21']}% | {s['mdd']}% | {s['trades']:,} |")
+        for order in ("deep", "shallow", "random"):
+            for K in (5, 10, 20):
+                s = run(tr, K, order); res[f"{k}|{K}" if order == "deep" else f"{k}|{K}|{order}"] = s
+                L.append(f"| {k} | {ON[order]} | {K}종목 | {s['final']}배 | {s['cagr']}% | {s['cagr21']}% | {s['mdd']}% | {s['trades']:,} | {s['avg_taken']}% | {s['avg_all']}% |")
     L += ["", "## 해마다 수익률 (동시 10종목)", "| 방식 | " + " | ".join(sorted(res[next(iter(allt)) + '|10']['yearly'])) + " |", "|" + "---|" * (1 + len(res[next(iter(allt)) + '|10']['yearly']))]
     for k in allt:
         y = res[f"{k}|10"]["yearly"]; L.append(f"| {k} | " + " | ".join(f"{y[t]}%" for t in sorted(y)) + " |")
