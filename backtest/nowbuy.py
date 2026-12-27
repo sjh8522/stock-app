@@ -66,16 +66,16 @@ def analyze(args):
         R = lambda E, at: sim(o, h, c, E, ok, years, start, P, lines=Ls, at=at)
         up = c / prev - 1; spike = h / o - 1; nearH = c >= h * 0.99
         G = B & near6
-        tail = h / c - 1
-        return {
-            "기준: 지금 매수(반짝임) 전체": R(G, "close"),
-            "고점에서 3% 넘게 밀린 종목 제외 (윗꼬리)": R(G & (tail <= .03), "close"),
-            "고점에서 2% 넘게 밀린 종목 제외": R(G & (tail <= .02), "close"),
-            "고점에서 5% 넘게 밀린 종목 제외": R(G & (tail <= .05), "close"),
-            "참고: 고점에서 3% 넘게 밀린 종목만": R(G & (tail > .03), "close"),
-            "참고: 고점에 샀다가 3% 넘게 밀린 경우 (고가 매수)": R(G & (tail > .03), "high"),
-            "참고: 고점에 샀는데 2% 안 밀린 경우": R(G & (tail <= .02), "high"),
-        }
+        tail = h / c - 1; gap = o / prev - 1; vr = v / bt.sma(v, 20); okT = tail <= .03
+        prevUp = np.concatenate([[np.nan], (c / prev - 1)[:-1]])
+        F = lambda E: E & G
+        res = {}
+        for nm, E in [("시가 갭: 하락 출발(<0%)", gap < 0), ("시가 갭: 0~2%", (gap >= 0) & (gap < .02)), ("시가 갭: 2~4%", (gap >= .02) & (gap < .04)), ("시가 갭: 4% 이상", gap >= .04),
+                      ("거래량: 20일 평균의 1.5배 미만", vr < 1.5), ("거래량: 1.5~3배", (vr >= 1.5) & (vr < 3)), ("거래량: 3배 이상", vr >= 3),
+                      ("전날 하락 마감", prevUp < 0), ("전날 상승 마감", prevUp >= 0)]:
+            res[nm + " · 전체"] = R(F(E), "close")
+            res[nm + " · 꺾임(고점−3%↓) 비율용: 꺾인 것만"] = R(F(E) & ~okT, "close")
+        return res
 
 def main():
     with ThreadPoolExecutor(8) as ex: data = list(ex.map(bt.download, bt.universe()))
