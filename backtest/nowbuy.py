@@ -64,12 +64,17 @@ def analyze(args):
         near6 = c <= lo * 1.06
         P = [(.5, "tp", .04), (.5, "trail", .05)]
         R = lambda E, at: sim(o, h, c, E, ok, years, start, P, lines=Ls, at=at)
+        up = c / prev - 1; spike = h / o - 1; nearH = c >= h * 0.99
+        G = B & near6
         return {
-            "① 지금 앱 방식: 반등 다음 날 시가 매수": R(B, "open"),
-            "② 지금 매수(반짝임): 반등일 장중 상승 중 매수 (종가 가격)": R(B & near6, "close"),
-            "③ ②인데 그날 고가에 샀다고 가정 (가장 불리)": R(B & near6, "high"),
-            "④ 반짝임 조건에서 매수선 6% 제한 뺌": R(B, "close"),
-            "⑤ 매수선에서 6% 넘게 오른 뒤 매수 (제외된 종목)": R(B & ~near6, "close"),
+            "기준: 지금 매수(반짝임) 전체": R(G, "close"),
+            "오늘 +3% 넘게 오른 종목 제외": R(G & (up <= .03), "close"),
+            "오늘 +5% 넘게 오른 종목 제외": R(G & (up <= .05), "close"),
+            "오늘 +7% 넘게 오른 종목 제외": R(G & (up <= .07), "close"),
+            "시가 대비 +5% 넘게 튀고 고가 근처면 제외": R(G & ~((spike >= .05) & nearH), "close"),
+            "+5% 넘게 올랐거나 고가 근처(1% 안)면 제외": R(G & (up <= .05) & ~nearH, "close"),
+            "참고: 제외된 종목만 (+5% 넘게 오름)": R(G & (up > .05), "close"),
+            "참고: 제외된 종목만 (고가 근처)": R(G & nearH, "close"),
         }
 
 def main():
