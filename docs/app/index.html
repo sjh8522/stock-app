@@ -63,6 +63,17 @@
   .dot { width:7px; height:7px; border-radius:50%; background:var(--sub); }
   .dot.on { background:var(--up); animation:blink 1.4s infinite; }
   @keyframes blink { 50% { opacity:.25; } }
+  @keyframes glowB { 0%,100% { box-shadow:inset 0 0 0 2px rgba(255,80,80,.95), 0 0 10px rgba(255,80,80,.55); } 50% { box-shadow:inset 0 0 0 2px rgba(255,80,80,.15), 0 0 0 rgba(255,80,80,0); } }
+  @keyframes glowS { 0%,100% { box-shadow:inset 0 0 0 2px rgba(90,150,255,.95), 0 0 10px rgba(90,150,255,.55); } 50% { box-shadow:inset 0 0 0 2px rgba(90,150,255,.15), 0 0 0 rgba(90,150,255,0); } }
+  .item.nowb { animation:glowB 1.1s infinite; border-radius:12px; background:rgba(255,80,80,.07); }
+  .item.nows { animation:glowS 1.1s infinite; border-radius:12px; background:rgba(90,150,255,.07); }
+  .nowtag { display:inline-block; font-size:12px; font-weight:800; padding:2px 7px; border-radius:6px; color:#fff; animation:blink 1.1s infinite; }
+  .nowtag.b { background:#e8413c; } .nowtag.s { background:#3d7bf0; }
+  .nowbox { border-radius:12px; padding:12px; margin-bottom:10px; }
+  .nowbox.b { animation:glowB 1.1s infinite; background:rgba(255,80,80,.08); }
+  .nowbox.s { animation:glowS 1.1s infinite; background:rgba(90,150,255,.08); }
+  .nowbox .big { font-size:20px; font-weight:800; font-variant-numeric:tabular-nums; margin:4px 0; }
+  #al-toast { position:fixed; left:12px; right:12px; top:12px; z-index:99; background:#1d222b; border:1px solid #e8413c; border-radius:12px; padding:12px; font-size:14px; display:none; }
   .ranges { display:flex; gap:6px; margin:8px 16px 0; }
   .ranges button { flex:1; height:36px; border-radius:10px; border:none; background:var(--card); color:var(--sub); font-size:14px; }
   .ranges button.on { background:#2a2f3a; color:var(--text); font-weight:700; }
@@ -290,8 +301,15 @@
     <li>장중에는 앱이 15초마다 전 종목 현재가로 신호를 다시 계산해요.</li>
     <li>이 앱은 참고용 도구예요. 투자 판단과 책임은 본인에게 있어요.</li></ul></div>
 </section>
+<div id="al-toast"></div>
 <section class="view" id="v-settings">
   <div class="bar"><button class="icon" data-back>←</button><h1>API 설정</h1></div>
+  <div class="card" id="al-card"><b>매수·매도 알림</b>
+    <div class="sub" style="font-size:12px;margin:4px 0 8px">장 중에 앱이 켜져 있으면(매매 화면) 15초마다 확인해서 휴대폰 알림 + 진동으로 알려요. 같은 종목·같은 알림은 하루 한 번만 와요.</div>
+    <label style="display:flex;gap:8px;align-items:center;margin:6px 0"><input type="checkbox" id="al-on"> 알림 켜기 (지금 매수 · 지금 매도)</label>
+    <label style="display:flex;gap:8px;align-items:center;margin:6px 0"><input type="checkbox" id="al-near"> 매수가 · 매도가 부근 도착 알림도 받기</label>
+    <label style="display:flex;gap:8px;align-items:center;margin:6px 0"><input type="checkbox" id="al-fav"> 관심 종목만 알림</label>
+    <button class="primary" id="al-test" style="background:#2a2e37;margin-top:6px">알림 시험 보내기</button></div>
   <div class="card" id="ver-card" style="display:flex;align-items:center;gap:10px"><div style="flex:1"><b>앱 버전</b> <span id="ver-now">-</span><div class="sub" id="ver-msg" style="font-size:12px">-</div></div><button class="icon" id="ver-btn" style="background:#1b6ef3;color:#fff;border-color:#1b6ef3;font-weight:700">업데이트 확인</button></div>
   <div class="msg">이 앱은 <b>한국투자증권 Open API</b>로 시세를 받아요. 키는 이 휴대폰 안에만 저장되고, 한국투자증권 서버 말고는 어디에도 보내지 않습니다.</div>
   <label class="f">App Key<input id="s-key" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
@@ -540,7 +558,8 @@ let lastHzT = "";
 const tagScan = x => "";
 function stockRow(x, info, p) {
   const price = p ? p.price : x.price, chg = p ? p.rate : x.change, cls = chg > 0 ? "up" : chg < 0 ? "down" : "flat";
-  return `<div class="item" data-code="${esc(x.code)}"><div><div class="nm">${esc(x.name)}${tagHtml(x)}</div><div class="cd">${esc(x.code)} · ${esc(x.market)}</div>${lastHzT ? `<div style="margin:3px 0 0 -4px">${lastHzT}</div>` : ""}${info ? `<div class="info">${info}</div>` : ""}</div>
+  const nw = nowMap[x.code];
+  return `<div class="item${nw ? (nw.t === "buy" ? " nowb" : " nows") : ""}" data-code="${esc(x.code)}"><div><div class="nm">${esc(x.name)}${tagHtml(x)}</div><div class="cd">${esc(x.code)} · ${esc(x.market)}</div>${lastHzT ? `<div style="margin:3px 0 0 -4px">${lastHzT}</div>` : ""}${info ? `<div class="info">${info}</div>` : ""}</div>
     <div class="r"><div class="p">${won(price)}</div><div class="c ${cls}">${chg > 0 ? "+" : ""}${(+chg).toFixed(2)}%</div>${rowHz === "D" ? winBadge(x.code) : hzWinBadge(rowHz, x.code)}</div></div>`;   // 현재가 위 · 승률 아래
 }
 // 이 종목 매매 신호 승률 (종목 화면과 같은 한국투자증권 일봉 약 1.2~1.6년으로 계산)
@@ -584,7 +603,9 @@ const pp = (buy, sell, stop, buyLabel = "선매수", sellLabel = "선매도") =>
 /* 스캔(네이버 데이터)과 종목 화면(한국투자증권 데이터)의 값이 조금 달라 신호가 엇갈릴 수 있어,
    목록 종목을 종목 화면과 같은 한국투자증권 일봉으로 다시 계산해 덮어씀 */
 const verified = {};          // code → { t, g: comboAnalyze 결과, price }
+let __tb = null;   // 화면 시험용 (평소엔 비어 있음)
 function classify(x) {
+  if (__tb && __tb[x.code]) return { key: "buy", S: __tb[x.code] };
   const v = verified[x.code], p = live[x.code];
   if (v && v.bars && ((p && p.price !== v.px) || v.mode !== mode)) { v.g = comboAnalyze(v.bars, p ? p.price : undefined); v.px = p ? p.price : v.px; v.mode = mode; }   // 실시간 가격·방식 변경 시 재계산
   if (v && v.g) {
@@ -602,8 +623,13 @@ function isHalted(code) {
   const t = kstNow(), hm = t.getUTCHours() * 100 + t.getUTCMinutes();
   return hm >= 905 && !p.vol && !p.open;
 }
+/* ---------- 지금 매수 · 지금 매도 (반짝임) + 알림 ----------
+   지금 매수 = 매수 신호 + 장 중 + 오늘 상승 중(현재가 > 어제 종가, 현재가 ≥ 시가) + 매수선에서 6% 이내(추격 매수 방지)
+   지금 매도 = 매도 신호 (장 중) 또는 보유 구간에서 목표가 1% 안 도달 */
+let nowMap = {}, alertCand = [];
 function tradeGroups() {
   const on = liveDay(), M = MODES[mode];
+  nowMap = {}; alertCand = [];
   const pool = scan.stocks.filter(x => {
     if (scanExDown && x.down && !favs.includes(x.code)) return false;
     if (isHalted(x.code)) return false;                       // 거래정지 종목 제외
@@ -625,19 +651,35 @@ function tradeGroups() {
     if (c.key === "sell" || (fav && !TPm && price >= xl)) {
       const why = A && A.open && A.open.half && A.key === "sell" ? `1차 매도 · 절반 +${M.tp}% 체결` : A && A.exitNow && (A.exitNow.reason === "trail" || A.exitNow.reason === "be") ? `2차 매도 · 남은 절반 (${A.exitNow.reason === "trail" ? `고점 −${M.trail}%` : "본전"})` : A && A.exitNow && A.exitNow.reason === "tp" ? `목표가 +${M.tp}% 도달` : A && A.exitNow && A.exitNow.reason === "stop" ? `손절가 도달 (−${SL * 100}%)` : A && A.exitNow && A.exitNow.reason === "time" ? "60일 기간 만료" : `${xn} 도달`;
       const bought = A && A.exitNow ? ` · 신호 매수가 ${won(A.exitNow.px)} 대비 ${((price / A.exitNow.px - 1) * 100).toFixed(1)}%` : S && S.px ? ` · 신호 매수가 ${won(S.px)} 대비 ${((price / S.px - 1) * 100).toFixed(1)}%` : "";
-      g.sell.push([x, star + `<span class="adm">${why} · </span>${on ? "지금" : "다음 거래일"} 매도${bought}${chk}`, fav ? -1 : 0]);
+      const mo = marketOpen(), mine = fav || !!(A && (A.exitNow || A.open));
+      if (mo) {
+        nowMap[x.code] = { t: "sell", lo: Math.round(price * 0.99), hi: Math.round(price * 1.01), why: "매도 신호" };
+        if (mine) alertCand.push({ code: x.code, name: x.name, k: "sellT", title: `지금 매도 · ${x.name}`, body: `매도 신호가 났어요. 현재가 ${won(price)}원 · 매도 가격 ${won(price * 0.99)}~${won(price * 1.01)}원` });
+      }
+      g.sell.push([x, star + (mo ? `<b class="nowtag s">● 지금 매도</b> ` : "") + `<span class="adm">${why} · </span>${on ? "지금" : "다음 거래일"} 매도${bought}${chk}`, (mine ? -10 : 0) + (fav ? -1 : 0)]);
     } else if (c.key === "buy") {
       const strongB = A && A.strong;
       const CB = CAL[mode];
-      g.buy.push([x, star + `<span class="adm">` + (strongB ? `<b style="color:#ff9f43">시장 급락장 + 큰 하락 후 반등</b> · ` : "") + (c.live ? `<b style="color:var(--up)">장중 반등 중</b> · 종가까지 유지되면 매수` : `매수선 이탈 후 상승 확인 · ${on ? "오늘" : "다음 거래일"} 시가 매수`) + `</span>` + chk + pp(price, tgtOf(price), stopOf(price), "예상 매수", tLab), (strongB ? -1000 : 0) + dist]);
+      const nowB = marketOpen() && p && p.rate > 0 && p.price >= (p.open || p.price) && dist <= 6;
+      if (nowB) {
+        nowMap[x.code] = { t: "buy", lo: Math.round(price * 0.99), hi: Math.round(price * 1.01), tgt: Math.round(tgtOf(price)), stop: stopOf(price), why: "매수 신호 + 오늘 상승 중" };
+        alertCand.push({ code: x.code, name: x.name, k: "buyT", title: `지금 매수 · ${x.name}`, body: `매수 신호 + 오늘 상승 중이에요. 매수 가격 ${won(price * 0.99)}~${won(price * 1.01)}원 · 1차 매도 ${won(tgtOf(price))}원 · 손절 ${won(stopOf(price))}원` });
+      } else alertCand.push({ code: x.code, name: x.name, k: "buyS", quiet: true, title: `매수 신호 · ${x.name}`, body: `매수 신호가 났어요 (아직 오늘 상승 확인 전). 현재가 ${won(price)}원` });
+      g.buy.push([x, star + (nowB ? `<b class="nowtag b">● 지금 매수</b> ` : "") + `<span class="adm">` + (strongB ? `<b style="color:#ff9f43">시장 급락장 + 큰 하락 후 반등</b> · ` : "") + (c.live ? `<b style="color:var(--up)">장중 반등 중</b> · 종가까지 유지되면 매수` : `매수선 이탈 후 상승 확인 · ${on ? "오늘" : "다음 거래일"} 시가 매수`) + `</span>` + chk + pp(price, tgtOf(price), stopOf(price), "예상 매수", tLab), (nowB ? -5000 : 0) + (strongB ? -1000 : 0) + dist]);
     } else if (c.key === "wait") {
       const CB = CAL[mode], eb = price * CB.buy;
       g.wait.push([x, star + `<span class="adm">매수선 이탈 중 · 양봉으로 올라오면 매수${M.sec ? " (두 번째 바닥일 때)" : ""}</span>${chk}` + pp(eb, tgtOf(eb), stopOf(eb), "예상 매수", tLab), dist]);
     } else if (c.key === "hold") {
       const bp = A && A.open ? A.open.px : S && S.px;
       const halfT = A && A.open && A.open.half ? `<b style="color:var(--up)">1차 매도 완료</b> · 남은 절반 고점 −${M.trail}% ${won(A.open.peak * (1 - M.trail / 100))}원에서 2차 매도 · ` : "";
-      g.near.push([x, star + halfT + `<b>보유 구간</b> · 신호 매수가 ${won(bp)} 대비 ${bp ? ((price / bp - 1) * 100).toFixed(1) : "-"}%${chk}` + pp(bp, tgtOf(bp), stopOf(bp), "매수가", tLab), -50]);
+      const tg = bp ? tgtOf(bp) : 0, nearT = marketOpen() && tg && price >= tg * 0.99 && !(A && A.open && A.open.half);
+      if (nearT) {
+        nowMap[x.code] = { t: "sell", lo: Math.round(tg * 0.99), hi: Math.round(tg), why: "목표가 도달 임박" };
+        alertCand.push({ code: x.code, name: x.name, k: "sellP", title: `매도가 부근 · ${x.name}`, body: `1차 매도가 ${won(tg)}원 부근이에요 (현재가 ${won(price)}원). 절반 매도 준비하세요` });
+      }
+      g.near.push([x, star + (nearT ? `<b class="nowtag s">● 매도가 부근</b> ` : "") + halfT + `<b>보유 구간</b> · 신호 매수가 ${won(bp)} 대비 ${bp ? ((price / bp - 1) * 100).toFixed(1) : "-"}%${chk}` + pp(bp, tgtOf(bp), stopOf(bp), "매수가", tLab), -50]);
     } else if (dist <= WATCH_PCT || fav) {
+      if (marketOpen() && dist <= 1) alertCand.push({ code: x.code, name: x.name, k: "buyP", fav, title: `매수가 부근 · ${x.name}`, body: `매수선 ${won(bl)}원 부근이에요 (현재가 ${won(price)}원, ${dist >= 0 ? "+" : ""}${dist.toFixed(1)}%). 아직 매수 신호는 아니에요 · 반등하면 매수 신호가 나요` });
       const eb = Math.min(price, bl) * CAL[mode].buy;
       g.near.push([x, star + `<span class="adm">${dist < 0 ? `매수선 ${won(bl)}원 아래 ${(-dist).toFixed(1)}% · 볼린저 하단은 아직 위` : `매수선 ${won(bl)}원까지 ${dist.toFixed(1)}%`}</span>` + chk + pp(eb, tgtOf(eb), stopOf(eb), "예상 매수", tLab), fav ? -100 : dist]);
     }
@@ -645,6 +687,32 @@ function tradeGroups() {
   ["buy", "sell", "wait", "near"].forEach(k => g[k].sort((a, b) => a[2] - b[2]));
   return g;
 }
+const AL_NAMES = { buyT: "매수 타이밍", buyP: "매수가 부근", sellT: "매도 타이밍", sellP: "매도가 부근" };
+function alertCfg() { return { on: localStorage.getItem("al_on") !== "0", fav: localStorage.getItem("al_fav") === "1", near: localStorage.getItem("al_near") !== "0" }; }
+function sendAlert(title, body, id, code) {
+  let ok = false;
+  try { if (window.Native && Native.pushAlert) ok = Native.pushAlert(title, body, id); } catch (e) { }
+  try { if (window.Native && Native.vibrate && !ok) Native.vibrate(400); } catch (e) { }
+  const t = $("#al-toast"); if (t) { t.innerHTML = `<b>${esc(title)}</b><div style="margin-top:4px;color:var(--sub)">${esc(body)}</div>`; t.dataset.code = code || ""; t.style.display = "block"; clearTimeout(t._h); t._h = setTimeout(() => t.style.display = "none", 8000); }
+}
+function alertCheck() {
+  const C = alertCfg(); if (!C.on || !scan || !marketOpen()) return;
+  tradeGroups();
+  const day = ymd(kstNow());
+  let st; try { st = JSON.parse(localStorage.getItem("al_sent") || "{}"); } catch (e) { st = {}; }
+  if (st.d !== day) st = { d: day, k: {} };
+  const fresh = alertCand.filter(a => !a.quiet && !st.k[a.code + a.k] && (!C.fav || favs.includes(a.code) || a.k === "sellT" || a.k === "sellP") && (C.near || a.k === "buyT" || a.k === "sellT") && (a.k !== "buyP" || a.fav || !C.fav));
+  // 매수가 부근은 관심 종목만 (전 종목이면 너무 많음)
+  const list = fresh.filter(a => a.k !== "buyP" || a.fav);
+  list.forEach(a => st.k[a.code + a.k] = 1);
+  localStorage.setItem("al_sent", JSON.stringify(st));
+  if (!list.length) return;
+  const show = list.slice(0, 4);
+  show.forEach((a, i) => sendAlert(a.title, a.body, (parseInt(a.code, 10) || i) % 100000 * 10 + Object.keys(AL_NAMES).indexOf(a.k), a.code));
+  if (list.length > show.length) sendAlert(`알림 ${list.length - show.length}건 더`, list.slice(4).map(a => `${AL_NAMES[a.k]} ${a.name}`).join(", "), 999999);
+}
+window.__alert = { alertCheck, sendAlert, get cand() { return alertCand; }, get now() { return nowMap; },
+  testForce(n) { const st = scan.stocks.filter(x => x.lists.length).slice(0, n); __tb = {}; st.forEach((x, i) => { __tb[x.code] = Object.assign({}, x.md[mode], { k: "buy", lo: x.price / 1.02 }); live[x.code] = Object.assign({}, live[x.code] || {}, { code: x.code, price: x.price, open: x.price * 0.98, rate: i === n - 1 ? -1 : 2.1, chg: 100, vol: 1000 }); }); requestRender(); return st.map(x => x.name); } };
 let verifyBusy = false, verifyGen = 0;
 async function verifyTick() {               // 목록 종목을 한국투자증권 일봉으로 재확인 (30분마다 갱신)
   if (!scan || verifyBusy || !(cfg && cfg.appkey) || stack[stack.length - 1] !== "home" || homeTab !== "trade") return;
@@ -874,6 +942,7 @@ async function liveSweep(force) {               // 장중 15초마다 1,024종�
       if ((k / 30) % 8 === 7) requestRender();
     }
     sweepAt = Date.now(); sweepN = n;
+    try { alertCheck(); } catch (e) { }
   } catch (e) {
     if (multiOk !== true) { multiOk = false; multiErr = e.message; }    // 이 계좌에서 멀티시세가 안 되면 종목별 조회로 대체
   }
@@ -1288,7 +1357,10 @@ function renderPred() {
   const L = cur.live, cls = L ? (L.rate > 0 ? "up" : L.rate < 0 ? "down" : "flat") : "flat";
   const nowLine = `<div class="pnow"><span>현재가</span><b class="${cls}">${won(px)}원</b>${L ? `<em class="${cls}">${L.chg > 0 ? "▲" : L.chg < 0 ? "▼" : ""} ${won(Math.abs(L.chg))} (${L.rate > 0 ? "+" : ""}${L.rate.toFixed(2)}%)</em>` : ""}</div>`;
   const CB = CAL[mode], xLine = MC.exit === "mid" ? pMid : pUp, ebuy = Math.min(px, pBuy) * CB.buy;
-  el.innerHTML = `<h3>예상 매수가 · 매도가 (10년 실제 체결 기준)</h3>${nowLine}
+  const nw = nowMap[cur.code], nb = nw ? (nw.t === "buy"
+    ? `<div class="nowbox b"><b class="nowtag b">● 지금 매수 가능</b><div class="big" style="color:var(--up)">${won(nw.lo)} ~ ${won(nw.hi)}원</div><div class="sub" style="font-size:13px">이 가격 안에서 사세요 · 1차 매도 ${won(nw.tgt)}원 (절반) · 손절 ${won(nw.stop)}원<br>${esc(nw.why)} · 이 방식 10년 승률 약 ${CAL[mode].hit}%</div></div>`
+    : `<div class="nowbox s"><b class="nowtag s">● 지금 매도</b><div class="big" style="color:#7fb0ff">${won(nw.lo)} ~ ${won(nw.hi)}원</div><div class="sub" style="font-size:13px">${esc(nw.why)} · 이 가격 안에서 파세요</div></div>`) : "";
+  el.innerHTML = `<h3>예상 매수가 · 매도가 (10년 실제 체결 기준)</h3>${nb}${nowLine}
     ${rowp("예상 매수가", ebuy, "var(--up)", `매수선 이탈 → 반등 확인 다음 날 시가. 실제로는 이탈일 종가보다 보통 +${((CB.buy - 1) * 100).toFixed(1)}% 위에서 사져요`)}
     ${MC.exit === "tp" ? rowp(`1차 매도가 (+${MC.tp}%)`, ebuy * (1 + MC.tp / 100), "var(--down)", `매수 직후 절반을 이 가격에 지정가 매도 · 나머지 절반은 고점 대비 −${MC.trail}% 밀리면 매도 (손절가는 본전으로 올림)`)
       : rowp("예상 매도가", xLine * CB.tgt, "var(--down)", `${MC.exit === "mid" ? "검정선" : "파랑선"} 도달 시. 보유 중 선이 내려와 지금 선보다 보통 ${((1 - CB.tgt) * 100).toFixed(0)}% 아래에서 팔려요 · 목표 도달 ${CB.hit}%`)}
@@ -1745,6 +1817,15 @@ $("#s-save").addEventListener("click", async () => {
   } catch (e) { showErr("#s-msg", e); }
 });
 
+(() => {
+  const C = alertCfg();
+  $("#al-toast").addEventListener("click", e => { const t = e.currentTarget; t.style.display = "none"; if (t.dataset.code) openDetail(t.dataset.code); });
+  $("#al-on").checked = C.on; $("#al-fav").checked = C.fav; $("#al-near").checked = C.near;
+  $("#al-on").addEventListener("change", e => localStorage.setItem("al_on", e.target.checked ? "1" : "0"));
+  $("#al-fav").addEventListener("change", e => localStorage.setItem("al_fav", e.target.checked ? "1" : "0"));
+  $("#al-near").addEventListener("change", e => localStorage.setItem("al_near", e.target.checked ? "1" : "0"));
+  $("#al-test").addEventListener("click", () => sendAlert("지금 매수 · 시험 종목", "알림이 이렇게 와요. 매수 가격 10,000~10,200원 · 1차 매도 10,400원 · 손절 8,500원", 1));
+})();
 $("#s-gh-save").addEventListener("click", async () => {
   const t = $("#s-gh").value.trim(); store.set("gh_token", t);
   $("#s-gh-msg").innerHTML = `<div class="msg">확인 중…</div>`;
@@ -1757,8 +1838,8 @@ $("#s-gh-save").addEventListener("click", async () => {
 /* ---------- 앱 안 자동 업데이트 ----------
    화면·기능(index.html)만 바뀐 업데이트는 GitHub docs/app/ 에서 내려받아 다음 시작부터 적용 (앱 삭제·재설치 없음)
    네이티브 기능이 필요한 업데이트는 version.json 의 minApp 으로 막고 APK 설치 안내 */
-const APP_V = 45;   // tools/release.py 가 versionCode 와 맞춤 (v3.19 의 확인 방식과 같은 형식 유지)
-const APP_NAME = "3.24";
+const APP_V = 46;   // tools/release.py 가 versionCode 와 맞춤 (v3.19 의 확인 방식과 같은 형식 유지)
+const APP_NAME = "3.25";
 const OTA_BASE = "https://raw.githubusercontent.com/sjh8522/stock-app/main/docs/app/";
 let otaState = { ready: null, apk: null };   // ready: 내려받은 새 버전 정보, apk: 새 APK 필요한 버전 정보
 async function otaCheck(manual) {

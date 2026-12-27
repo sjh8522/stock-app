@@ -3,6 +3,13 @@ package com.trendscan.stock;
 import android.app.Activity;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.app.Notification;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
+import android.app.PendingIntent;
+import android.os.Build;
+import android.os.VibrationEffect;
+import android.os.Vibrator;
 import android.graphics.Color;
 import android.net.Uri;
 import android.os.Bundle;
@@ -57,6 +64,16 @@ public class MainActivity extends Activity {
         super.onCreate(savedInstanceState);
         getWindow().setStatusBarColor(Color.parseColor("#0f1115"));
         getWindow().setNavigationBarColor(Color.parseColor("#0f1115"));
+
+        // 매수·매도 알림 채널 + (안드로이드 13 이상) 알림 권한 요청
+        if (Build.VERSION.SDK_INT >= 26) {
+            NotificationChannel ch = new NotificationChannel("signal", "매수·매도 알림", NotificationManager.IMPORTANCE_HIGH);
+            ch.enableVibration(true); ch.setVibrationPattern(new long[]{0, 300, 150, 300});
+            ((NotificationManager) getSystemService(NOTIFICATION_SERVICE)).createNotificationChannel(ch);
+        }
+        if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission("android.permission.POST_NOTIFICATIONS") != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"}, 7);
+        }
 
         otaFile = new File(new File(getFilesDir(), "ota"), "index.html");
         otaPrefs = getSharedPreferences("ota", MODE_PRIVATE);
@@ -139,6 +156,31 @@ public class MainActivity extends Activity {
     }
 
     private class Bridge {
+        /** 매수·매도 알림 (휴대폰 알림창 + 진동). 같은 id 는 덮어씀 */
+        @JavascriptInterface
+        public boolean pushAlert(String title, String body, int id) {
+            try {
+                Intent it = new Intent(MainActivity.this, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP);
+                PendingIntent pi = PendingIntent.getActivity(MainActivity.this, 0, it, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+                Notification.Builder b = Build.VERSION.SDK_INT >= 26 ? new Notification.Builder(MainActivity.this, "signal") : new Notification.Builder(MainActivity.this);
+                b.setSmallIcon(android.R.drawable.stat_notify_more).setContentTitle(title).setContentText(body)
+                 .setStyle(new Notification.BigTextStyle().bigText(body)).setAutoCancel(true).setContentIntent(pi);
+                if (Build.VERSION.SDK_INT < 26) b.setDefaults(Notification.DEFAULT_ALL).setPriority(Notification.PRIORITY_HIGH);
+                ((NotificationManager) getSystemService(NOTIFICATION_SERVICE)).notify(id, b.build());
+                return true;
+            } catch (Exception e) { return false; }
+        }
+
+        /** 진동만 */
+        @JavascriptInterface
+        public void vibrate(int ms) {
+            try {
+                Vibrator v = (Vibrator) getSystemService(VIBRATOR_SERVICE);
+                if (v == null) return;
+                if (Build.VERSION.SDK_INT >= 26) v.vibrate(VibrationEffect.createOneShot(ms, VibrationEffect.DEFAULT_AMPLITUDE)); else v.vibrate(ms);
+            } catch (Exception ignored) { }
+        }
+
         /** 지금 떠 있는 화면 버전 (내려받은 업데이트 또는 설치된 앱) */
         @JavascriptInterface
         public int otaVersion() { return useOta ? otaPrefs.getInt("v", builtVersion) : builtVersion; }
