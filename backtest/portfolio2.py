@@ -61,20 +61,18 @@ def analyze(args):
         e14 = (c <= bt.sma(c, 14) * 0.92) & (c <= ma20 - 2 * sd); sec = (pd.Series(e14.astype(float)).shift(3).rolling(28).sum() >= 1).to_numpy()
         P = sh(e14 & (r <= 40)) & bull & sec & (mr <= -0.05) & (c <= hi60 * 0.75)
         out["① 지금 앱 수익 우선 (반등)"] = trades(o, h, c, dates, P, ok, start, c / hi60, tp=.04, half_trail=.05, stop=.15)
+        e13 = (c <= m13 * 0.92) & (c <= ma20 - 2 * sd); sec13 = (pd.Series(e13.astype(float)).shift(3).rolling(28).sum() >= 1).to_numpy()
+        P13 = sh(e13 & (r <= 40)) & bull & sec13 & (mr <= -0.05) & (c <= hi60 * 0.75)
+        out["①-13 수익 우선 · Envelope 13일"] = trades(o, h, c, dates, P13, ok, start, c / hi60, tp=.04, half_trail=.05, stop=.15)
+        out["①-13 수익 우선 · 13일 · 손절 −10%"] = trades(o, h, c, dates, P13, ok, start, c / hi60, tp=.04, half_trail=.05, stop=.10)
+        out["①-14 수익 우선 · 14일 · 손절 −10%"] = trades(o, h, c, dates, P, ok, start, c / hi60, tp=.04, half_trail=.05, stop=.10)
         # 2) 추세 눌림목: 상승 추세 대형주가 Envelope 중심(13일선)까지 눌렸다 양봉 → 고점 대비 −15% 또는 60일선 이탈 시 매도
         pull = up & big & sh(c <= m13 * 1.01) & bull & (c > m13)
-        out["② 추세 눌림목 · 대형주 · 추적 −15%/60일선"] = trades(o, h, c, dates, pull, ok, start, -mom, ex=c < ma60, trail=.15, stop=.10, hold=250)
-        out["③ 추세 눌림목 · 대형주 · 추적 −10%"] = trades(o, h, c, dates, pull, ok, start, -mom, trail=.10, stop=.08, hold=250)
         # 4) 신고가 돌파: 120일 종가 신고가 + 거래량 2배 + 대형주 → 추적 −15%
         brk = big & (c >= hi120c) & (v >= 2 * bt.sma(v, 20)) & bull & up
-        out["④ 120일 신고가 돌파 · 대형주 · 추적 −15%"] = trades(o, h, c, dates, brk, ok, start, -mom, trail=.15, stop=.10, hold=250)
-        out["⑤ 신고가 돌파 · 대형주 · 코스피 200일선 위만"] = trades(o, h, c, dates, brk & (kup == 1), ok, start, -mom, trail=.15, stop=.10, hold=250)
-        out["⑥ 추세 눌림목 · 대형주 · 코스피 200일선 위만"] = trades(o, h, c, dates, pull & (kup == 1), ok, start, -mom, ex=c < ma60, trail=.15, stop=.10, hold=250)
         # 7) 반등 매매를 대형주로만
-        out["⑦ 반등 (14일 −8% 두 번째 바닥) · 대형주만 · 검정선"] = trades(o, h, c, dates, sh(e14) & bull & sec & big, ok, start, c / hi60, ex=c >= np.nan_to_num(bt.sma(c, 14), nan=1e18))
         # 8) 강한 종목 모멘텀: 120일 상승률 상위 + 상승 추세 + 대형주, 매달 첫 거래일 진입
         first = np.concatenate([[False], d.index.month.to_numpy()[1:] != d.index.month.to_numpy()[:-1]])
-        out["⑧ 매달 강한 대형주(120일 +30%↑) · 추적 −15%"] = trades(o, h, c, dates, first & big & up & (mom >= 1.3), ok, start, -mom, trail=.15, stop=.10, hold=250)
     return out
 
 def main():
