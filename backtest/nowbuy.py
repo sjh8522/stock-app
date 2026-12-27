@@ -66,15 +66,15 @@ def analyze(args):
         R = lambda E, at: sim(o, h, c, E, ok, years, start, P, lines=Ls, at=at)
         up = c / prev - 1; spike = h / o - 1; nearH = c >= h * 0.99
         G = B & near6
+        tail = h / c - 1
         return {
             "기준: 지금 매수(반짝임) 전체": R(G, "close"),
-            "오늘 +3% 넘게 오른 종목 제외": R(G & (up <= .03), "close"),
-            "오늘 +5% 넘게 오른 종목 제외": R(G & (up <= .05), "close"),
-            "오늘 +7% 넘게 오른 종목 제외": R(G & (up <= .07), "close"),
-            "시가 대비 +5% 넘게 튀고 고가 근처면 제외": R(G & ~((spike >= .05) & nearH), "close"),
-            "+5% 넘게 올랐거나 고가 근처(1% 안)면 제외": R(G & (up <= .05) & ~nearH, "close"),
-            "참고: 제외된 종목만 (+5% 넘게 오름)": R(G & (up > .05), "close"),
-            "참고: 제외된 종목만 (고가 근처)": R(G & nearH, "close"),
+            "고점에서 3% 넘게 밀린 종목 제외 (윗꼬리)": R(G & (tail <= .03), "close"),
+            "고점에서 2% 넘게 밀린 종목 제외": R(G & (tail <= .02), "close"),
+            "고점에서 5% 넘게 밀린 종목 제외": R(G & (tail <= .05), "close"),
+            "참고: 고점에서 3% 넘게 밀린 종목만": R(G & (tail > .03), "close"),
+            "참고: 고점에 샀다가 3% 넘게 밀린 경우 (고가 매수)": R(G & (tail > .03), "high"),
+            "참고: 고점에 샀는데 2% 안 밀린 경우": R(G & (tail <= .02), "high"),
         }
 
 def main():
