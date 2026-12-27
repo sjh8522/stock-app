@@ -69,13 +69,19 @@ def analyze(args):
         tail = h / c - 1; gap = o / prev - 1; vr = v / bt.sma(v, 20); okT = tail <= .03
         prevUp = np.concatenate([[np.nan], (c / prev - 1)[:-1]])
         F = lambda E: E & G
-        res = {}
-        for nm, E in [("시가 갭: 하락 출발(<0%)", gap < 0), ("시가 갭: 0~2%", (gap >= 0) & (gap < .02)), ("시가 갭: 2~4%", (gap >= .02) & (gap < .04)), ("시가 갭: 4% 이상", gap >= .04),
-                      ("거래량: 20일 평균의 1.5배 미만", vr < 1.5), ("거래량: 1.5~3배", (vr >= 1.5) & (vr < 3)), ("거래량: 3배 이상", vr >= 3),
-                      ("전날 하락 마감", prevUp < 0), ("전날 상승 마감", prevUp >= 0)]:
-            res[nm + " · 전체"] = R(F(E), "close")
-            res[nm + " · 꺾임(고점−3%↓) 비율용: 꺾인 것만"] = R(F(E) & ~okT, "close")
-        return res
+        A1 = prevUp < 0; A2 = vr < 3; A3 = ~((gap >= .02) & (gap < .04))
+        return {
+            "기준: 지금 매수 전체": R(G, "close"),
+            "+ 꺾임 보류(고점−3%)  [v3.26]": R(G & okT, "close"),
+            "① 전날 상승 마감 제외": R(G & A1, "close"),
+            "② 거래량 3배 이상 제외": R(G & A2, "close"),
+            "③ 시가 갭 2~4% 제외": R(G & A3, "close"),
+            "①+②": R(G & A1 & A2, "close"),
+            "①+②+③": R(G & A1 & A2 & A3, "close"),
+            "①+② + 꺾임 보류": R(G & A1 & A2 & okT, "close"),
+            "①+②+③ + 꺾임 보류": R(G & A1 & A2 & A3 & okT, "close"),
+            "참고: ①②③ 중 하나라도 걸린 종목": R(G & ~(A1 & A2 & A3), "close"),
+        }
 
 def main():
     with ThreadPoolExecutor(8) as ex: data = list(ex.map(bt.download, bt.universe()))
@@ -84,10 +90,10 @@ def main():
         for res in ex.map(analyze, data, chunksize=20):
             for k, v in res.items(): allt.setdefault(k, []).extend(v)
     res = {k: st(v) for k, v in allt.items() if v}
-    L = ["| 매수 방식 | 승률 | 거래당 | PF | 보유일 | 검증 21~ 승률 / 거래당 / PF | 최악해 승률 |", "|" + "---|" * 7]
+    L = ["| 매수 방식 | 거래 수 | 승률 | 거래당 | PF | 보유일 | 검증 21~ 승률 / 거래당 / PF | 최악해 승률 |", "|" + "---|" * 8]
     for k, s in res.items():
         a, e = s["all"], s["test"]
-        L.append(f"| {k} | {a['win']}% | {a['avg']}% | {a['pf']} | {a['hold']} | {e['win']}% / {e['avg']}% / {e['pf']} | {s['worst']}% |")
+        L.append(f"| {k} | {a.get('n', '-')} | {a['win']}% | {a['avg']}% | {a['pf']} | {a['hold']} | {e['win']}% / {e['avg']}% / {e['pf']} | {s['worst']}% |")
     bt.OUT.mkdir(exist_ok=True); (bt.OUT / "nowbuy_report.md").write_text("\n".join(L), encoding="utf-8"); print("\n".join(L))
 
 if __name__ == "__main__": main()
