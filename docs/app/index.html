@@ -309,7 +309,7 @@
     <label style="display:flex;gap:8px;align-items:center;margin:6px 0"><input type="checkbox" id="al-on"> 알림 켜기 (지금 매수 · 지금 매도)</label>
     <label style="display:flex;gap:8px;align-items:center;margin:6px 0"><input type="checkbox" id="al-near"> 매수가 · 매도가 부근 도착 알림도 받기</label>
     <label style="display:flex;gap:8px;align-items:center;margin:6px 0"><input type="checkbox" id="al-fav"> 관심 종목만 알림</label>
-    <button class="primary" id="al-test" style="background:#2a2e37;margin-top:6px">알림 시험 보내기</button></div>
+    <button class="primary" id="al-test" style="background:#2a2e37;margin-top:6px">알림 시험 보내기 (띵동)</button></div>
   <div class="card" id="ver-card" style="display:flex;align-items:center;gap:10px"><div style="flex:1"><b>앱 버전</b> <span id="ver-now">-</span><div class="sub" id="ver-msg" style="font-size:12px">-</div></div><button class="icon" id="ver-btn" style="background:#1b6ef3;color:#fff;border-color:#1b6ef3;font-weight:700">업데이트 확인</button></div>
   <div class="msg">이 앱은 <b>한국투자증권 Open API</b>로 시세를 받아요. 키는 이 휴대폰 안에만 저장되고, 한국투자증권 서버 말고는 어디에도 보내지 않습니다.</div>
   <label class="f">App Key<input id="s-key" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
@@ -704,10 +704,26 @@ function tradeGroups() {
 }
 const AL_NAMES = { buyT: "매수 타이밍", buyP: "매수가 부근", sellT: "매도 타이밍", sellP: "매도가 부근" };
 function alertCfg() { return { on: localStorage.getItem("al_on") !== "0", fav: localStorage.getItem("al_fav") === "1", near: localStorage.getItem("al_near") !== "0" }; }
+/* 띵동 소리 (앱 안에서 직접 만들어 재생 · 새 APK 에서는 휴대폰 알림 소리가 띵동) */
+let _ac = null;
+function audioCtx() { try { _ac = _ac || new (window.AudioContext || window.webkitAudioContext)(); if (_ac.state === "suspended") _ac.resume(); } catch (e) { } return _ac; }
+document.addEventListener("touchstart", audioCtx, { passive: true }); document.addEventListener("click", audioCtx);
+function dingDong() {
+  const ac = audioCtx(); if (!ac) return;
+  const t0 = ac.currentTime + 0.05, out = ac.createGain(); out.gain.value = 0.35; out.connect(ac.destination);
+  [[784, 0, 1.0], [622, 0.42, 1.4]].forEach(([f, at, dur]) => {
+    [[1, 1, 2.2], [2, .45, 3.5], [3, .18, 5], [4.2, .08, 7]].forEach(([m, a, d]) => {
+      const o = ac.createOscillator(), g = ac.createGain(); o.frequency.value = f * m;
+      g.gain.setValueAtTime(0, t0 + at); g.gain.linearRampToValueAtTime(a, t0 + at + 0.005); g.gain.setTargetAtTime(0, t0 + at + 0.005, 1 / d);
+      o.connect(g); g.connect(out); o.start(t0 + at); o.stop(t0 + at + dur + 0.5);
+    });
+  });
+}
 function sendAlert(title, body, id, code) {
   let ok = false;
   try { if (window.Native && Native.pushAlert) ok = Native.pushAlert(title, body, id); } catch (e) { }
   try { if (window.Native && Native.vibrate && !ok) Native.vibrate(400); } catch (e) { }
+  if (!ok) dingDong();
   const t = $("#al-toast"); if (t) { t.innerHTML = `<b>${esc(title)}</b><div style="margin-top:4px;color:var(--sub)">${esc(body)}</div>`; t.dataset.code = code || ""; t.style.display = "block"; clearTimeout(t._h); t._h = setTimeout(() => t.style.display = "none", 8000); }
 }
 function alertCheck() {
@@ -1853,8 +1869,8 @@ $("#s-gh-save").addEventListener("click", async () => {
 /* ---------- 앱 안 자동 업데이트 ----------
    화면·기능(index.html)만 바뀐 업데이트는 GitHub docs/app/ 에서 내려받아 다음 시작부터 적용 (앱 삭제·재설치 없음)
    네이티브 기능이 필요한 업데이트는 version.json 의 minApp 으로 막고 APK 설치 안내 */
-const APP_V = 48;   // tools/release.py 가 versionCode 와 맞춤 (v3.19 의 확인 방식과 같은 형식 유지)
-const APP_NAME = "3.27";
+const APP_V = 49;   // tools/release.py 가 versionCode 와 맞춤 (v3.19 의 확인 방식과 같은 형식 유지)
+const APP_NAME = "3.28";
 const OTA_BASE = "https://raw.githubusercontent.com/sjh8522/stock-app/main/docs/app/";
 let otaState = { ready: null, apk: null };   // ready: 내려받은 새 버전 정보, apk: 새 APK 필요한 버전 정보
 async function otaCheck(manual) {

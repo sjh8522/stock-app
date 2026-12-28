@@ -67,9 +67,14 @@ public class MainActivity extends Activity {
 
         // 매수·매도 알림 채널 + (안드로이드 13 이상) 알림 권한 요청
         if (Build.VERSION.SDK_INT >= 26) {
-            NotificationChannel ch = new NotificationChannel("signal", "매수·매도 알림", NotificationManager.IMPORTANCE_HIGH);
+            NotificationManager nm = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
+            nm.deleteNotificationChannel("signal");   // 예전 기본 소리 채널 정리 (채널 소리는 만든 뒤 못 바꿈)
+            NotificationChannel ch = new NotificationChannel("signal2", "매수·매도 알림 (띵동)", NotificationManager.IMPORTANCE_HIGH);
             ch.enableVibration(true); ch.setVibrationPattern(new long[]{0, 300, 150, 300});
-            ((NotificationManager) getSystemService(NOTIFICATION_SERVICE)).createNotificationChannel(ch);
+            ch.setSound(android.net.Uri.parse("android.resource://" + getPackageName() + "/" + R.raw.dingdong),
+                new android.media.AudioAttributes.Builder().setUsage(android.media.AudioAttributes.USAGE_NOTIFICATION)
+                    .setContentType(android.media.AudioAttributes.CONTENT_TYPE_SONIFICATION).build());
+            nm.createNotificationChannel(ch);
         }
         if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission("android.permission.POST_NOTIFICATIONS") != android.content.pm.PackageManager.PERMISSION_GRANTED) {
             requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"}, 7);
@@ -96,6 +101,7 @@ public class MainActivity extends Activity {
         web = new WebView(this);
         web.setBackgroundColor(Color.parseColor("#0f1115"));
         WebSettings s = web.getSettings();
+        s.setMediaPlaybackRequiresUserGesture(false);
         s.setJavaScriptEnabled(true);
         s.setDomStorageEnabled(true);
         s.setAllowFileAccess(false);
@@ -162,10 +168,10 @@ public class MainActivity extends Activity {
             try {
                 Intent it = new Intent(MainActivity.this, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP);
                 PendingIntent pi = PendingIntent.getActivity(MainActivity.this, 0, it, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
-                Notification.Builder b = Build.VERSION.SDK_INT >= 26 ? new Notification.Builder(MainActivity.this, "signal") : new Notification.Builder(MainActivity.this);
+                Notification.Builder b = Build.VERSION.SDK_INT >= 26 ? new Notification.Builder(MainActivity.this, "signal2") : new Notification.Builder(MainActivity.this);
                 b.setSmallIcon(android.R.drawable.stat_notify_more).setContentTitle(title).setContentText(body)
                  .setStyle(new Notification.BigTextStyle().bigText(body)).setAutoCancel(true).setContentIntent(pi);
-                if (Build.VERSION.SDK_INT < 26) b.setDefaults(Notification.DEFAULT_ALL).setPriority(Notification.PRIORITY_HIGH);
+                if (Build.VERSION.SDK_INT < 26) b.setDefaults(Notification.DEFAULT_VIBRATE | Notification.DEFAULT_LIGHTS).setSound(android.net.Uri.parse("android.resource://" + getPackageName() + "/" + R.raw.dingdong)).setPriority(Notification.PRIORITY_HIGH);
                 ((NotificationManager) getSystemService(NOTIFICATION_SERVICE)).notify(id, b.build());
                 return true;
             } catch (Exception e) { return false; }
