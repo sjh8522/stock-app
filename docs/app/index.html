@@ -1440,7 +1440,7 @@ function renderEnv() {
     $("#d-bands").innerHTML = `<div><span><span class="adm">파랑(</span>매도<span class="adm">)</span></span><b style="color:#5aa0ff">${won(g.u)}</b></div><div><span><span class="adm">검정(</span>대기<span class="adm">)</span></span><b style="color:var(--text)">${won(g.m)}</b></div><div><span><span class="adm">빨강(</span>매수<span class="adm">)</span></span><b style="color:#ff6b78">${won(g.d)}</b></div>`;
     $("#d-sigbox").innerHTML = `<div class="sb-h">매매 신호<span class="sig ${g.key}">${g.label}</span>${g.strong ? `<span class="tag strong" style="margin-left:6px">🔥 강력추천</span>` : ""}</div>
       <div class="sb-why adm">${esc(g.why)}</div>
-      <div class="sb-row"><span><span class="adm">하단</span><span class="usr">매수가</span></span><b>${won(g.d)}</b></div>${g.downNow ? `<div class="sb-row"><span style="color:#d39bff">하락 구간</span><b style="color:#d39bff">더 떨어질 가능성 큼</b></div>` : ""}<div class="sb-row"><span><span class="adm">RSI(14)</span><span class="usr">신호</span></span><b style="color:${cur.rsi <= RSI_BUY ? "var(--up)" : cur.rsi >= RSI_SELL ? "#7fb0ff" : "var(--text)"}"><span class="adm">${Number.isFinite(cur.rsi) ? cur.rsi.toFixed(0) : "-"}</span>${cur.rsi <= RSI_BUY ? " 매수 후보" : cur.rsi >= RSI_SELL ? " 매도 후보" : `<span class="usr">보통</span>`}</b></div><div class="sb-row"><span>현재가</span><b>${won(g.px)}</b></div>
+      <div class="sb-row"><span><span class="adm">하단</span><span class="usr">매수가</span></span><b>${won(g.d)}</b></div>${g.downNow ? `<div class="sb-row"><span style="color:#d39bff">하락 구간</span><b style="color:#d39bff">더 떨어질 가능성 큼</b></div>` : ""}<div class="sb-row"><span><span class="adm">RSI(14)</span><span class="usr" style="display:inline-block;width:3em;text-align:justify;text-align-last:justify">신호</span></span><b style="color:${cur.rsi <= RSI_BUY ? "var(--up)" : cur.rsi >= RSI_SELL ? "#7fb0ff" : "var(--text)"}"><span class="adm">${Number.isFinite(cur.rsi) ? cur.rsi.toFixed(0) : "-"}</span>${cur.rsi <= RSI_BUY ? " 매수 후보" : cur.rsi >= RSI_SELL ? " 매도 후보" : `<span class="usr">보통</span>`}</b></div><div class="sb-row"><span>현재가</span><b>${won(g.px)}</b></div>
       <div class="adm">${horizonHtml(g)}${gapCompact()}</div><button class="sb-lock" data-pin="${adminOn ? "lock" : "open"}">${adminOn ? "🔓 잠그기" : "🔒 제작자 설정"}</button>`;
     body = "";
     $("#d-sig").innerHTML = `<span class="sig sigbig ${g.key}">${g.label}</span>`;
@@ -1873,8 +1873,8 @@ $("#s-gh-save").addEventListener("click", async () => {
 /* ---------- 앱 안 자동 업데이트 ----------
    화면·기능(index.html)만 바뀐 업데이트는 GitHub docs/app/ 에서 내려받아 다음 시작부터 적용 (앱 삭제·재설치 없음)
    네이티브 기능이 필요한 업데이트는 version.json 의 minApp 으로 막고 APK 설치 안내 */
-const APP_V = 54;   // tools/release.py 가 versionCode 와 맞춤 (v3.19 의 확인 방식과 같은 형식 유지)
-const APP_NAME = "3.33";
+const APP_V = 55;   // tools/release.py 가 versionCode 와 맞춤 (v3.19 의 확인 방식과 같은 형식 유지)
+const APP_NAME = "3.34";
 const OTA_BASE = "https://raw.githubusercontent.com/sjh8522/stock-app/main/docs/app/";
 let otaState = { ready: null, apk: null };   // ready: 내려받은 새 버전 정보, apk: 새 APK 필요한 버전 정보
 async function otaCheck(manual) {
