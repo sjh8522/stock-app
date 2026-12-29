@@ -461,7 +461,8 @@ window.onBack = () => {
 document.addEventListener("click", e => {
   const b = e.target.closest("[data-back]"); if (b) { window.onBack(); return; }
   const g = e.target.closest("[data-go]"); if (g) { if (g.dataset.go === "settings") openSettings(); else go(g.dataset.go); return; }
-  const it = e.target.closest("[data-code]"); if (it) openDetail(it.dataset.code);
+  if (e.target.closest("#al-toast")) return;   // 알림 배너는 따로 처리
+  const it = e.target.closest("[data-code]"); if (it && it.dataset.code) openDetail(it.dataset.code);
 });
 
 /* ---------- 홈: 검색 + 관심 종목 ---------- */
@@ -1067,6 +1068,8 @@ function showErr(sel, e) {
 let cur = null, range = 126, tf = "D", minN = 5;
 const zoom = { D: 126, m: 0, W: 120, M: 120, Y: 0 }, pan = { D: 0, m: 0, W: 0, M: 0, Y: 0 };   // 보이는 봉 개수(0=전체) · 오른쪽에서 뒤로 민 봉 수
 async function openDetail(code) {
+  code = String(code || "").trim().toUpperCase();
+  if (!/^[0-9A-Z]{6}$/.test(code)) return;   // 코드가 비었거나 이상하면 빈 화면을 열지 않음
   const s = NAME[code] || [code, code, ""];
   cur = { code, name: s[1], market: s[2], bars: null, live: null }; Object.keys(pan).forEach(k => pan[k] = 0); cur.cross = null;
   $("#d-title").textContent = s[1]; $("#d-code").textContent = `${code}${s[2] ? " · " + s[2] : ""}`;
@@ -1077,7 +1080,8 @@ async function openDetail(code) {
   go("detail");
   try {
     const p = await getPrice(code); if (cur.code !== code) return;
-    cur.live = p; renderLive();
+    if (!(p.price > 0)) { $("#d-live").textContent = "시세를 못 받았어요"; $("#d-msg").innerHTML = `<div class="sub" style="padding:8px 0">증권사 서버가 이 종목 시세를 0으로 보냈어요 (거래정지·상장폐지 종목이거나 잠깐 접속이 몰린 경우). 잠시 뒤 ⟳ 버튼을 눌러 주세요.</div>`; }
+    else { cur.live = p; renderLive(); }
     const { info, bars } = await getDaily(code); if (cur.code !== code) return;
     if (info && info.hts_kor_isnm && cur.name === code) { cur.name = info.hts_kor_isnm; $("#d-title").textContent = cur.name; }
     cur.bars = bars; mergeLive(); drawChart(); renderTrend(); renderEnv(); ensureTf();
@@ -1869,8 +1873,8 @@ $("#s-gh-save").addEventListener("click", async () => {
 /* ---------- 앱 안 자동 업데이트 ----------
    화면·기능(index.html)만 바뀐 업데이트는 GitHub docs/app/ 에서 내려받아 다음 시작부터 적용 (앱 삭제·재설치 없음)
    네이티브 기능이 필요한 업데이트는 version.json 의 minApp 으로 막고 APK 설치 안내 */
-const APP_V = 50;   // tools/release.py 가 versionCode 와 맞춤 (v3.19 의 확인 방식과 같은 형식 유지)
-const APP_NAME = "3.29";
+const APP_V = 51;   // tools/release.py 가 versionCode 와 맞춤 (v3.19 의 확인 방식과 같은 형식 유지)
+const APP_NAME = "3.30";
 const OTA_BASE = "https://raw.githubusercontent.com/sjh8522/stock-app/main/docs/app/";
 let otaState = { ready: null, apk: null };   // ready: 내려받은 새 버전 정보, apk: 새 APK 필요한 버전 정보
 async function otaCheck(manual) {
